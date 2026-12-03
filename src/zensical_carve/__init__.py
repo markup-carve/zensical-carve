@@ -151,7 +151,8 @@ def render(
             the engine as given. Without it, and without ``source_path``, a
             directive stays literal.
         source_path: The document's identity relative to ``include_root``.
-        warn: Called with one message per include the engine could not use.
+        warn: Called with one message per include the engine could not use, and
+            per heading that ``heading_shift`` moves past level 6.
         allow_raw_html: Emit `=html` blocks and spans verbatim. Carve 0.2
             escapes them by default.
         heading_shift: Move every heading down by this many levels, 0 to 5.
@@ -185,9 +186,12 @@ def render(
 
     if include_root is None or source_path is None:
         try:
-            return carve.render(source, options)["html"]
+            result = carve.render(source, options, diagnostics=bool(heading_shift))
         except Exception as error:
             raise CarveError(f"Carve refused the document: {error}") from error
+        if warn is not None:
+            _report_shift(result, warn)
+        return result["html"]
 
     options["includes"] = {"root": include_root, "file": source_path}
     try:
@@ -196,6 +200,7 @@ def render(
         raise CarveError(f"Carve refused the document: {error}") from error
     if warn is not None:
         _report_includes(result, warn)
+        _report_shift(result, warn)
     return result["html"]
 
 
@@ -249,6 +254,13 @@ def _position(text: str, offset: int) -> tuple[int, int]:
     """A 1-based line and character column for a UTF-8 byte offset in ``text``."""
     before = text.encode("utf-8")[: max(offset, 0)].decode("utf-8", errors="ignore")
     return before.count("\n") + 1, len(before) - (before.rfind("\n") + 1) + 1
+
+
+def _report_shift(result: Mapping[str, Any], warn: Any) -> None:
+    """A heading past level 6 is no `<h1>`-`<h6>`, so the theme lists it nowhere."""
+    for item in result.get("diagnostics", []):
+        if item["code"] == "heading-shift-above-6":
+            warn(f"{item['code']}: {item['message']}")
 
 
 def _report_includes(result: Mapping[str, Any], warn: Any) -> None:

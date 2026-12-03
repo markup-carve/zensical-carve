@@ -350,6 +350,21 @@ def test_heading_shift_moves_every_heading(tmp_path):
     assert "\n## A" in (docs / "page.md").read_text(encoding="utf-8")
 
 
+def test_a_heading_shifted_past_level_6_is_reported(tmp_path):
+    messages = []
+    render("====== A\n", heading_shift=1, warn=messages.append)
+    assert [m.split(":")[0] for m in messages] == ["heading-shift-above-6"]
+    messages.clear()
+    render(
+        "====== A\n",
+        heading_shift=1,
+        warn=messages.append,
+        include_root=str(tmp_path),
+        source_path="page.crv",
+    )
+    assert [m.split(":")[0] for m in messages] == ["heading-shift-above-6"]
+
+
 def test_heading_shift_is_read_from_the_table(tmp_path):
     path = tmp_path / "zensical.toml"
     path.write_text("[tool.zensical-carve]\nheading-shift = 2\n", encoding="utf-8")
