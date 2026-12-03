@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fences.
 - New `heading-shift` setting (0 to 5) moves every heading down. It replaces the
   `heading-level-shift` extension, which Carve 0.2 removed; listing that name is a
-  configuration error (#62).
+  configuration error (#62, #66).
 - Include warnings name the cause (`include-not-found`, `include-outside-root`,
   ...) instead of one `include-unresolved`. Lint lines for included files drop
   the "(included at ...)" suffix; without includes, lint reports each directive
