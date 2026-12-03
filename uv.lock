@@ -9,7 +9,7 @@ resolution-markers = [
 [[package]]
 name = "carve-lang"
 version = "0.1.13"
-source = { git = "https://github.com/markup-carve/carve-py?rev=4ed69884a23ab673d6dfaa736e170c3fa1520c06#4ed69884a23ab673d6dfaa736e170c3fa1520c06" }
+source = { git = "https://github.com/markup-carve/carve-py?rev=2da4732480dc12aaed5d49e7d5a26a0d640373fb#2da4732480dc12aaed5d49e7d5a26a0d640373fb" }
 
 [[package]]
 name = "click"
@@ -547,7 +547,7 @@ zensical = [
 
 [package.metadata]
 requires-dist = [
-    { name = "carve-lang", git = "https://github.com/markup-carve/carve-py?rev=4ed69884a23ab673d6dfaa736e170c3fa1520c06" },
+    { name = "carve-lang", git = "https://github.com/markup-carve/carve-py?rev=2da4732480dc12aaed5d49e7d5a26a0d640373fb" },
     { name = "pygments-carve", specifier = ">=0.1.3,<0.2.0" },
     { name = "pymdown-extensions", specifier = ">=10.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
