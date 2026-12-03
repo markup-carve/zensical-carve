@@ -93,6 +93,8 @@ class Settings:
     raw_html: bool = False
     allow_raw_html: bool = False
     """Emit `=html` blocks and spans verbatim; Carve 0.2 escapes them by default."""
+    heading_shift: int = 0
+    """Move every heading down by this many levels, 0 to 5."""
     force: bool = False
     emoji: str = "none"
     symbols: dict[str, str] = field(default_factory=dict)
@@ -177,6 +179,7 @@ _READERS: dict[str, str] = {
     "caption-hints": "caption_hints",
     "raw-html": "raw_html",
     "allow-raw-html": "allow_raw_html",
+    "heading-shift": "heading_shift",
     "emoji": "emoji",
     "symbols": "symbols",
     "includes": "includes",
@@ -230,6 +233,14 @@ def _extensions(
         names.append(name)
         if value:
             options[name] = dict(value)
+    from . import REMOVED_HEADING_SHIFT
+
+    for name in names:
+        if name in REMOVED_HEADING_SHIFT:
+            raise ConfigError(
+                f"{source}: {name} is no extension in Carve 0.2;"
+                " set heading-shift = 1 instead"
+            )
     return tuple(names), options
 
 
@@ -257,6 +268,11 @@ def _value(name: str, raw: Any, source: Path) -> Any:
     if name == "allow_raw_html":
         if not isinstance(raw, bool):
             raise ConfigError(f"{source}: allow-raw-html must be true or false")
+        return raw
+
+    if name == "heading_shift":
+        if not isinstance(raw, int) or isinstance(raw, bool) or not 0 <= raw <= 5:
+            raise ConfigError(f"{source}: heading-shift must be a number from 0 to 5")
         return raw
 
     if name == "includes":
@@ -342,6 +358,7 @@ def encode(settings: Settings) -> str:
             "extension_options": settings.extension_options,
             "lint": settings.lint,
             "allow_raw_html": settings.allow_raw_html,
+            "heading_shift": settings.heading_shift,
             "emoji": settings.emoji,
             "symbols": settings.symbols,
             "includes": settings.includes,
@@ -367,6 +384,7 @@ def _decode(raw: str) -> Settings:
         extension_options=dict(data.get("extension_options") or {}),
         lint=bool(data.get("lint")),
         allow_raw_html=bool(data.get("allow_raw_html")),
+        heading_shift=int(data.get("heading_shift") or 0),
         emoji=data.get("emoji", "none"),
         symbols=dict(data.get("symbols") or {}),
         includes=bool(data.get("includes")),
