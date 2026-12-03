@@ -53,7 +53,6 @@ LEGACY_EXTENSIONS: dict[str, list[str]] = {
     "fenced-render-vega-lite": ["carve.fencedRender.vega-lite"],
     "fenced-render-wavedrom": ["carve.fencedRender.wavedrom"],
     "glossary": ["carve.glossary"],
-    "heading-level-shift": ["carve.headingLevelShift"],
     "heading-numbers": ["carve.headingNumbers"],
     "heading-permalinks": ["carve.headingPermalinks"],
     "heading-reference": ["carve.headingReference"],
@@ -72,12 +71,23 @@ LEGACY_EXTENSIONS: dict[str, list[str]] = {
     "wikilinks": ["carve.wiki"],
 }
 
+#: Carve 0.2 replaced this extension with the render option ``headingShift``.
+REMOVED_HEADING_SHIFT = (
+    "heading-level-shift",
+    "heading_level_shift",
+    "carve.headingLevelShift",
+)
+
 #: Standard extensions without a standard renderer in the engine.
 _NO_RENDERER = frozenset({"carve.cite"})
 
 
 def _targets(name: str) -> list[str]:
     """The 0.2 standard extension names one configured ``name`` stands for."""
+    if name in REMOVED_HEADING_SHIFT:
+        raise CarveError(
+            f"{name} is no extension in Carve 0.2; set heading-shift = 1 instead"
+        )
     if name.startswith("carve."):
         return [name]
     return LEGACY_EXTENSIONS.get(name.replace("_", "-"), [name])
@@ -122,6 +132,7 @@ def render(
     source_path: str | None = None,
     warn: "Any | None" = None,
     allow_raw_html: bool = False,
+    heading_shift: int = 0,
 ) -> str:
     """Render Carve source to HTML through the Carve 0.2 engine.
 
@@ -143,6 +154,7 @@ def render(
         warn: Called with one message per include the engine could not use.
         allow_raw_html: Emit `=html` blocks and spans verbatim. Carve 0.2
             escapes them by default.
+        heading_shift: Move every heading down by this many levels, 0 to 5.
 
     Returns:
         The rendered HTML.
@@ -168,6 +180,8 @@ def render(
         options["symbols"] = dict(symbols)
     if allow_raw_html:
         options["rawHtml"] = True
+    if heading_shift:
+        options["headingShift"] = heading_shift
 
     if include_root is None or source_path is None:
         try:
@@ -297,6 +311,7 @@ def fence(
         extension_options=settings.extension_options,
         symbols=symbol_map,
         allow_raw_html=settings.allow_raw_html,
+        heading_shift=settings.heading_shift,
     )
     if prerender_options is not None:
         from . import prerender
