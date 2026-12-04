@@ -1,14 +1,12 @@
 # zensical-carve
 
-Zensical integration for Carve blocks and `.crv` pages, using the Carve 0.2 engine from carve-py `main` (unreleased). It renders complete pages before the Zensical build. Read the [Carve documentation](https://markup-carve.github.io/carve/) for the language syntax.
+Zensical integration for Carve blocks and `.crv` pages, using the published Carve 0.2 engine. It renders complete pages before the Zensical build. Read the [Carve documentation](https://markup-carve.github.io/carve/) for the language syntax.
 
 ## Install
 
 ```sh
 pip install zensical-carve
 ```
-
-On this branch the Carve engine is a carve-py `main` commit that pip builds from source, which needs Rust 1.88 or newer.
 
 ## Usage
 

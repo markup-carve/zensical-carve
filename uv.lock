@@ -8,8 +8,18 @@ resolution-markers = [
 
 [[package]]
 name = "carve-lang"
-version = "0.1.13"
-source = { git = "https://github.com/markup-carve/carve-py?rev=2da4732480dc12aaed5d49e7d5a26a0d640373fb#2da4732480dc12aaed5d49e7d5a26a0d640373fb" }
+version = "0.2.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/a4/d3/65a076dda28e8b5baba30264b52301deb0c72a1f5e3346e4305ac9cb1dea/carve_lang-0.2.0.tar.gz", hash = "sha256:f545bfba592e76e8565ca6b857255dbb9518a805f2218f266112ec41e7b56333", size = 33822, upload-time = "2026-12-04T22:26:42.753Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fa/4e/3306a782a9844dfff9594ab7f4bd62f9b0ef9d05477484f81b8869f6867f/carve_lang-0.2.0-cp38-abi3-macosx_10_12_x86_64.whl", hash = "sha256:bbf03f9757c792c021e8fa713e63c44dc06c1962e41f9a345fb4aa7345560e18", size = 6812796, upload-time = "2026-12-04T22:26:31.569Z" },
+    { url = "https://files.pythonhosted.org/packages/45/e4/e4d97ebfe2a357409e9000478c10e5f397c34c191674d5b2ebf00309541a/carve_lang-0.2.0-cp38-abi3-macosx_11_0_arm64.whl", hash = "sha256:edf90dc874a9c2a99cb400e4ee7eaf227d3d861f970154f1f8b81d3e54c89df6", size = 6537753, upload-time = "2026-12-04T22:26:33.183Z" },
+    { url = "https://files.pythonhosted.org/packages/7e/f6/45f580f622252a7f36b1ac5dd140d595da8f04ea5531969652c52ec6028e/carve_lang-0.2.0-cp38-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:655a0c75d8846b0fe838ea98afe79e841bf3c8f27d858f1d6524fb65ae49f87e", size = 7100654, upload-time = "2026-12-04T22:26:34.833Z" },
+    { url = "https://files.pythonhosted.org/packages/29/67/4e386bd90c99e66ce5fe1a006e4895accdd22f85a67b855f857fd06f50bc/carve_lang-0.2.0-cp38-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:7f656e114829ad62011bc4eef2188a68e1cabf792691668e7dce8717d619d16b", size = 7191281, upload-time = "2026-12-04T22:26:36.293Z" },
+    { url = "https://files.pythonhosted.org/packages/d4/ab/3ed5ac9ee0e344c007e75854db28c0a148d4c60a89934e4c25bd4bc5dbc4/carve_lang-0.2.0-cp38-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:1b058f73bc0f8fe1b3761204b9500f35f2bfb8320a88f2473c34c653874e3846", size = 7279014, upload-time = "2026-12-04T22:26:38.072Z" },
+    { url = "https://files.pythonhosted.org/packages/0c/69/55211bee3051e5eac368f89b04d8792ce5a73d3ec10fdb743152f1772a4e/carve_lang-0.2.0-cp38-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:d397be9e7e820bd19d5e9dd0d5f48dce3bcc46e7ad7c44bda0d1e7ec6ff1a87f", size = 7607820, upload-time = "2026-12-04T22:26:39.592Z" },
+    { url = "https://files.pythonhosted.org/packages/42/77/a9cfc5d6dd5defdd41c6c1df8a4bf6b77f40c08fd6f98bad598fe86e0a64/carve_lang-0.2.0-cp38-abi3-win_amd64.whl", hash = "sha256:3ebf5ac3bc4c59615f1a16b86736e4ea911194998efbfbfdbfb10d45b8a7c803", size = 6847621, upload-time = "2026-12-04T22:26:41.563Z" },
+]
 
 [[package]]
 name = "click"
@@ -276,14 +286,14 @@ wheels = [
 
 [[package]]
 name = "pygments-carve"
-version = "0.1.3"
+version = "0.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pygments" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/0d/c1/fcfb07959410bde5f3f1a7a27566b7a8f7c83c9760dc40cb24d35732672b/pygments_carve-0.1.3.tar.gz", hash = "sha256:0969058977ffca7bae373bbbd8090baf91a842768be610b9835de33496cc0a95", size = 103601, upload-time = "2026-10-24T20:48:02.463Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c1/60/ea3c9f81347f5b43f210ed0b3342f3f351012bde4304a619f85bb32dbf80/pygments_carve-0.2.0.tar.gz", hash = "sha256:5a01e49012fcf4262d6c83dcb2e6f78cd3cead58c8b8c41d0ddb5becc94db704", size = 51382, upload-time = "2026-12-04T18:31:06.206Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/80/28/eeeabebae7662e946821f1956925097a6c0352697c1b22f2746b9af1923c/pygments_carve-0.1.3-py3-none-any.whl", hash = "sha256:1c2a0722a4ec72b417eca33545803439c3d27f216f93ab75c735735c2ea494b3", size = 34782, upload-time = "2026-10-24T20:48:01.268Z" },
+    { url = "https://files.pythonhosted.org/packages/53/29/992b620fd00963587729d5cc7e5cb537a18caf2fe85da232721e7af377e7/pygments_carve-0.2.0-py3-none-any.whl", hash = "sha256:129ca40453421bdf3e063c80491136c39f88c97fbed66791f0cb4058cbe13e6d", size = 47484, upload-time = "2026-12-04T18:31:05.099Z" },
 ]
 
 [[package]]
@@ -547,8 +557,8 @@ zensical = [
 
 [package.metadata]
 requires-dist = [
-    { name = "carve-lang", git = "https://github.com/markup-carve/carve-py?rev=2da4732480dc12aaed5d49e7d5a26a0d640373fb" },
-    { name = "pygments-carve", specifier = ">=0.1.3,<0.2.0" },
+    { name = "carve-lang", specifier = ">=0.2.0,<0.3.0" },
+    { name = "pygments-carve", specifier = ">=0.2,<0.3" },
     { name = "pymdown-extensions", specifier = ">=10.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
     { name = "tomli", marker = "python_full_version < '3.11'", specifier = ">=2.0" },

@@ -24,11 +24,8 @@ classifiers = [
   "Topic :: Text Processing :: Markup",
 ]
 dependencies = [
-  # The Carve engine (the PyO3 binding over carve-rs). On `main` it is the
-  # unreleased Carve 0.2 binding, pinned to a carve-py `main` commit and built
-  # from source (Rust and maturin are needed). A direct-URL dependency cannot be
-  # published to PyPI, so this branch is not releasable until carve-lang 0.2 is.
-  "carve-lang @ git+https://github.com/markup-carve/carve-py@2da4732480dc12aaed5d49e7d5a26a0d640373fb",
+  # The Carve engine is the published PyO3 binding over carve-rs.
+  "carve-lang>=0.2.0,<0.3.0",
   "pygments-carve>=0.2,<0.3",
   "pymdown-extensions>=10.0",
   "tomli>=2.0; python_version < '3.11'",
@@ -47,10 +44,6 @@ Carve = "https://markup-carve.github.io/carve/"
 
 [project.scripts]
 zensical-carve = "zensical_carve.preprocess:main"
-
-# The 0.2 engine pin is a git URL (see `dependencies`).
-[tool.hatch.metadata]
-allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/zensical_carve"]
