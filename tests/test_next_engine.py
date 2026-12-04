@@ -69,11 +69,11 @@ def test_caption_hints_must_be_a_boolean(tmp_path, monkeypatch):
 @pytest.mark.parametrize(
     ("page", "rule"),
     [
-        ("a\n\n---\n\nb\n", "thematic-break-spelling"),
-        ("|=> Qty |= Name |\n| 1 | a |\n", "deprecated-cell-alignment"),
+        ("= A\n\n# B\n", "heading-marker-mixed"),
+        ("{#a}\n", "unattached-block-attribute"),
     ],
 )
-def test_retired_spellings_are_findings(tmp_path, monkeypatch, capsys, page, rule):
+def test_default_rules_are_findings(tmp_path, monkeypatch, capsys, page, rule):
     monkeypatch.chdir(tmp_path)
     _docs(tmp_path, page)
     assert main(["lint"]) == 1
@@ -88,7 +88,7 @@ def test_canonical_spellings_lint_clean(tmp_path, monkeypatch):
 
 def test_a_suppression_comment_silences_a_finding(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    page = "a\n\n%% carve-lint-disable-next-line thematic-break-spelling\n---\n\nb\n"
+    page = "a\n\n%% carve-lint-disable-next-line unattached-block-attribute\n{#a}\n"
     _docs(tmp_path, page)
     assert main(["lint"]) == 0
 

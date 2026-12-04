@@ -317,7 +317,6 @@ def test_allow_raw_html_is_read_from_the_table(tmp_path):
     [
         ("heading-permalinks", "# Hi\n", 'class="permalink"'),
         ("heading_numbers", "# Hi\n", '<span class="section-number">1</span>'),
-        ("heading-level-shift", "# Hi\n", "<h2>Hi</h2>"),
         ("table-of-contents", "# Hi\n", '<nav class="toc"'),
         ("external-links", "[x](https://example.org)\n", 'target="_blank"'),
         ("autolink", "See https://example.org\n", '<a href="https://example.org">'),
@@ -327,6 +326,57 @@ def test_allow_raw_html_is_read_from_the_table(tmp_path):
 )
 def test_each_navigation_extension_reaches_the_engine(name, source, visible):
     assert visible in render(source, extensions=[name])
+
+
+@pytest.mark.parametrize(
+    "name", ["heading-level-shift", "heading_level_shift", "carve.headingLevelShift"]
+)
+def test_the_removed_heading_extension_names_its_setting(tmp_path, name):
+    with pytest.raises(zensical_carve.CarveError, match="heading-shift = 1"):
+        render("= A\n", extensions=[name])
+    path = tmp_path / "zensical.toml"
+    path.write_text(f'[tool.zensical-carve]\nextensions = ["{name}"]\n', encoding="utf-8")
+    with pytest.raises(config.ConfigError, match="heading-shift = 1"):
+        config.load(path)
+
+
+def test_heading_shift_moves_every_heading(tmp_path):
+    assert "<h2>A</h2>" in render("= A\n", heading_shift=1)
+    assert "<h1>A</h1>" in render("= A\n")
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "page.crv").write_text("= A\n", encoding="utf-8")
+    convert_tree(docs, heading_shift=1)
+    assert "\n## A" in (docs / "page.md").read_text(encoding="utf-8")
+
+
+def test_a_heading_shifted_past_level_6_is_reported(tmp_path):
+    messages = []
+    render("====== A\n", heading_shift=1, warn=messages.append)
+    assert [m.split(":")[0] for m in messages] == ["heading-shift-above-6"]
+    messages.clear()
+    render(
+        "====== A\n",
+        heading_shift=1,
+        warn=messages.append,
+        include_root=str(tmp_path),
+        source_path="page.crv",
+    )
+    assert [m.split(":")[0] for m in messages] == ["heading-shift-above-6"]
+
+
+def test_heading_shift_is_read_from_the_table(tmp_path):
+    path = tmp_path / "zensical.toml"
+    path.write_text("[tool.zensical-carve]\nheading-shift = 2\n", encoding="utf-8")
+    assert config.load(path).heading_shift == 2
+
+
+@pytest.mark.parametrize("value", ["-1", "6", "true", '"2"'])
+def test_heading_shift_refuses_other_values(tmp_path, value):
+    path = tmp_path / "zensical.toml"
+    path.write_text(f"[tool.zensical-carve]\nheading-shift = {value}\n", encoding="utf-8")
+    with pytest.raises(config.ConfigError, match="heading-shift"):
+        config.load(path)
 
 
 def test_the_0_1_toc_name_places_the_table_where_the_block_stands():

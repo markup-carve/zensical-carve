@@ -11,9 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Port to Carve 0.2: pages, fences and lint go through the carve-py `next2`
-  Carve 0.2 binding, pinned by commit. HTML follows 0.2 (see the spec's
-  `UPGRADING.md`).
+- Port to Carve 0.2: pages, fences and lint go through the carve-lang 0.2
+  binding. HTML follows 0.2 (see the spec's `UPGRADING.md`) (#50, #51).
 - Raw HTML is escaped by default; the new `allow-raw-html` setting (and
   `--allow-raw-html`) emits it verbatim.
 - `extensions` takes the 0.2 standard extension names (`carve.details`,
@@ -23,10 +22,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   apply (#54, #55, #56).
 - Requires pygments-carve 0.2, the Carve 0.2 lexer, for `carve` and `crv`
   fences.
+- New `heading-shift` setting (0 to 5) moves every heading down. It replaces the
+  `heading-level-shift` extension, which Carve 0.2 removed; listing that name is a
+  configuration error (#62).
 - Include warnings name the cause (`include-not-found`, `include-outside-root`,
   ...) instead of one `include-unresolved`. Lint lines for included files drop
   the "(included at ...)" suffix; without includes, lint reports each directive
   as `include-no-resolver`. `caption-looking-paragraph` is on by default.
+- Code line options (`.line-numbers`, `data-line-start`, `data-highlight`) reach
+  the Pymdown highlighter, captioned blocks included (#61).
 
 ## [0.1.7] - 2026-11-12
 

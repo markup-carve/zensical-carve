@@ -53,7 +53,6 @@ LEGACY_EXTENSIONS: dict[str, list[str]] = {
     "fenced-render-vega-lite": ["carve.fencedRender.vega-lite"],
     "fenced-render-wavedrom": ["carve.fencedRender.wavedrom"],
     "glossary": ["carve.glossary"],
-    "heading-level-shift": ["carve.headingLevelShift"],
     "heading-numbers": ["carve.headingNumbers"],
     "heading-permalinks": ["carve.headingPermalinks"],
     "heading-reference": ["carve.headingReference"],
@@ -72,12 +71,23 @@ LEGACY_EXTENSIONS: dict[str, list[str]] = {
     "wikilinks": ["carve.wiki"],
 }
 
+#: Carve 0.2 replaced this extension with the render option ``headingShift``.
+REMOVED_HEADING_SHIFT = (
+    "heading-level-shift",
+    "heading_level_shift",
+    "carve.headingLevelShift",
+)
+
 #: Standard extensions without a standard renderer in the engine.
 _NO_RENDERER = frozenset({"carve.cite"})
 
 
 def _targets(name: str) -> list[str]:
     """The 0.2 standard extension names one configured ``name`` stands for."""
+    if name in REMOVED_HEADING_SHIFT:
+        raise CarveError(
+            f"{name} is no extension in Carve 0.2; set heading-shift = 1 instead"
+        )
     if name.startswith("carve."):
         return [name]
     return LEGACY_EXTENSIONS.get(name.replace("_", "-"), [name])
@@ -122,6 +132,7 @@ def render(
     source_path: str | None = None,
     warn: "Any | None" = None,
     allow_raw_html: bool = False,
+    heading_shift: int = 0,
 ) -> str:
     """Render Carve source to HTML through the Carve 0.2 engine.
 
@@ -140,9 +151,11 @@ def render(
             the engine as given. Without it, and without ``source_path``, a
             directive stays literal.
         source_path: The document's identity relative to ``include_root``.
-        warn: Called with one message per include the engine could not use.
+        warn: Called with one message per include the engine could not use, and
+            per heading that ``heading_shift`` moves past level 6.
         allow_raw_html: Emit `=html` blocks and spans verbatim. Carve 0.2
             escapes them by default.
+        heading_shift: Move every heading down by this many levels, 0 to 5.
 
     Returns:
         The rendered HTML.
@@ -168,12 +181,17 @@ def render(
         options["symbols"] = dict(symbols)
     if allow_raw_html:
         options["rawHtml"] = True
+    if heading_shift:
+        options["headingShift"] = heading_shift
 
     if include_root is None or source_path is None:
         try:
-            return carve.render(source, options)["html"]
+            result = carve.render(source, options, diagnostics=bool(heading_shift))
         except Exception as error:
             raise CarveError(f"Carve refused the document: {error}") from error
+        if warn is not None:
+            _report_shift(result, warn)
+        return result["html"]
 
     options["includes"] = {"root": include_root, "file": source_path}
     try:
@@ -182,6 +200,7 @@ def render(
         raise CarveError(f"Carve refused the document: {error}") from error
     if warn is not None:
         _report_includes(result, warn)
+        _report_shift(result, warn)
     return result["html"]
 
 
@@ -235,6 +254,13 @@ def _position(text: str, offset: int) -> tuple[int, int]:
     """A 1-based line and character column for a UTF-8 byte offset in ``text``."""
     before = text.encode("utf-8")[: max(offset, 0)].decode("utf-8", errors="ignore")
     return before.count("\n") + 1, len(before) - (before.rfind("\n") + 1) + 1
+
+
+def _report_shift(result: Mapping[str, Any], warn: Any) -> None:
+    """A heading past level 6 is no `<h1>`-`<h6>`, so the theme lists it nowhere."""
+    for item in result.get("diagnostics", []):
+        if item["code"] == "heading-shift-above-6":
+            warn(f"{item['code']}: {item['message']}")
 
 
 def _report_includes(result: Mapping[str, Any], warn: Any) -> None:
@@ -297,6 +323,7 @@ def fence(
         extension_options=settings.extension_options,
         symbols=symbol_map,
         allow_raw_html=settings.allow_raw_html,
+        heading_shift=settings.heading_shift,
     )
     if prerender_options is not None:
         from . import prerender

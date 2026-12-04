@@ -145,6 +145,7 @@ that one run. `--config FILE` points at a file directly.
 | `docs-dir` | the directory to walk, default `docs` |
 | `raw-html` | `true` to skip the theme adaptation |
 | `allow-raw-html` | `true` to emit `=html` blocks and spans verbatim; Carve 0.2 escapes them by default |
+| `heading-shift` | move every heading down by this many levels, `0` (default) to `5`; replaces the 0.1 `heading-level-shift` extension |
 | `prerender` | list of diagram languages to draw at build time |
 | `prerender-url` | a Kroki instance, default `https://kroki.io` |
 | `prerender-command` | per-language command line, for a local binary |
@@ -353,7 +354,6 @@ extension, and the 0.2 name works as well:
 | `tab-normalize` | `carve.tabNormalize` |
 | `heading-permalinks` | `carve.headingPermalinks` |
 | `heading-numbers` | `carve.headingNumbers` |
-| `heading-level-shift` | `carve.headingLevelShift` |
 | `heading-reference` | `carve.headingReference` |
 | `table-of-contents` | `carve.toc` (a table at the top of the page) |
 | `toc` | `carve.tocPlacement` (a table where a `::: toc` block stands) |

@@ -149,6 +149,7 @@ def convert(
     include_root: str | None = None,
     prerender: "prerender_module.Options | None" = None,
     allow_raw_html: bool = False,
+    heading_shift: int = 0,
 ) -> str:
     """Render one Carve document into the text of a Markdown page.
 
@@ -168,6 +169,7 @@ def convert(
         source_path=_identity(source_path, include_root),
         warn=_include_warner(source_path),
         allow_raw_html=allow_raw_html,
+        heading_shift=heading_shift,
     )
     if prerender is not None:
         html = prerender_module.apply(
@@ -255,6 +257,7 @@ def convert_tree(
     lint_pages: bool = False,
     caption_hints: bool = False,
     allow_raw_html: bool = False,
+    heading_shift: int = 0,
 ) -> Outcome:
     """Render every ``.crv`` under ``docs_dir`` to a sibling ``.md``.
 
@@ -301,6 +304,7 @@ def convert_tree(
                 theme=theme,
                 symbols=symbols,
                 allow_raw_html=allow_raw_html,
+                heading_shift=heading_shift,
                 source_path=source_path,
                 include_root=include_root,
                 prerender=prerender,
@@ -647,6 +651,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         include_root=include_root,
         prerender=prerender,
         allow_raw_html=settings.allow_raw_html,
+        heading_shift=settings.heading_shift,
     )
 
     for path in outcome.written:
