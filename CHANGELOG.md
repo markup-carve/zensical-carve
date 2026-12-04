@@ -7,28 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
+## [0.2.0] - 2026-12-04
+
+### Breaking
+
+- Requires carve-lang 0.2 and pygments-carve 0.2. Pages and fences follow the
+  Carve 0.2 syntax and HTML rules. Use `carve upgrade` on 0.1 documents (#50,
+  #51).
+- Raw HTML is escaped by default; set `allow-raw-html` to emit it verbatim
+  (#50).
+- Include warnings name their cause instead of `include-unresolved`; update
+  filters that use the old code (#50).
+
+### Improvements
 
 - Port to Carve 0.2: pages, fences and lint go through the carve-lang 0.2
   binding. HTML follows 0.2 (see the spec's `UPGRADING.md`) (#50, #51).
-- Raw HTML is escaped by default; the new `allow-raw-html` setting (and
-  `--allow-raw-html`) emits it verbatim.
 - `extensions` takes the 0.2 standard extension names (`carve.details`,
   `carve.fencedRender.graphviz`, `carve.toc`, ...) and maps the 0.1 names to
   them, with `toc` as the `::: toc` placement. Extensions reach the page render,
   included pages and lint, and extension options such as the permalink `symbol`
   apply (#54, #55, #56).
-- Requires pygments-carve 0.2, the Carve 0.2 lexer, for `carve` and `crv`
-  fences.
+- The published pygments-carve 0.2 lexer highlights `carve` and `crv` fences.
 - New `heading-shift` setting (0 to 5) moves every heading down. It replaces the
   `heading-level-shift` extension, which Carve 0.2 removed; listing that name is a
-  configuration error (#62).
-- Include warnings name the cause (`include-not-found`, `include-outside-root`,
-  ...) instead of one `include-unresolved`. Lint lines for included files drop
-  the "(included at ...)" suffix; without includes, lint reports each directive
-  as `include-no-resolver`. `caption-looking-paragraph` is on by default.
+  configuration error; a shift past level 6 warns because Zensical cannot index
+  that heading (#64, #66).
+- Lint lines for included files drop the "(included at ...)" suffix; without
+  includes, lint reports each directive as `include-no-resolver`.
+  `caption-looking-paragraph` is on by default.
 - Code line options (`.line-numbers`, `data-line-start`, `data-highlight`) reach
   the Pymdown highlighter, captioned blocks included (#61).
+
+**Full Changelog**: https://github.com/markup-carve/zensical-carve/compare/0.1.7...0.2.0
 
 ## [0.1.7] - 2026-11-12
 

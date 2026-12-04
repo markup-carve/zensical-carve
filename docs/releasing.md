@@ -1,7 +1,8 @@
 # Releasing
 
-`zensical-carve` publishes to PyPI from `.github/workflows/release.yml`, which
-runs on a pushed bare SemVer tag (`X.Y.Z`).
+`zensical-carve` publishes to PyPI from `.github/workflows/release.yml`. Dispatch
+the workflow on `main` with a bare SemVer version (`X.Y.Z`). It builds and tests
+the wheel, waits for approval, creates the tag, then publishes.
 
 ## Publishing setup
 
@@ -26,8 +27,9 @@ token is only a fallback when trusted publishing is unavailable.
    releases because only one of its two places was bumped
    (`markup-carve/carve-js#1074`).
 3. Create a draft GitHub release for `X.Y.Z` and write its release notes.
-4. Tag `X.Y.Z` and push the tag. The workflow requires a bare SemVer tag such
-   as `0.1.0`; it uploads the artifacts and publishes the prepared draft.
+4. Dispatch `release.yml` on `main` with `version` set to `X.Y.Z`. After the
+   build and site gate pass, approve the `pypi` environment. The workflow
+   creates the tag, uploads the artifact, and publishes the prepared draft.
 
 ## What runs before anything is uploaded
 
@@ -46,8 +48,8 @@ while it is red.
 
 ## Exercising the path without spending a tag
 
-`workflow_dispatch` runs build and gate and stops there, because `publish` is
-guarded on a tag ref. Use it after changing anything in the release path:
+Dispatch without a version to run the build and site gate without tagging or
+publishing. Use this rehearsal after changing anything in the release path:
 
 ```bash
 gh workflow run release.yml --ref <branch>

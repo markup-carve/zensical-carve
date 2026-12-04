@@ -1,0 +1,6 @@
+52: Engine pin and extension gap maintenance; no separate user-facing change.
+53: Engine readiness pin; no separate user-facing change.
+57: Final binding pin; no separate user-facing change.
+59: Branch reference maintenance; no user-facing change.
+63: Changelog maintenance; no user-facing change.
+67: Engine pin maintenance; replaced here by published 0.2.0 packages.
