@@ -597,7 +597,10 @@ def test_build_checks_forwarded_site_config(tmp_path, monkeypatch):
     (tmp_path / "other.toml").write_text('[project.markdown_extensions]\ntoc = {}\n')
     monkeypatch.chdir(tmp_path)
     assert preprocess._missing_attr_list(Namespace(rest=["--", "-f", "other.toml"]))
+    assert preprocess._missing_attr_list(Namespace(rest=["--", "-fother.toml"]))
     assert not preprocess._missing_attr_list(Namespace(rest=["--", "-f", "zensical.toml"]))
+    (tmp_path / "other.yml").write_text("project:\n  markdown_extensions:\n    - toc\n")
+    assert not preprocess._missing_attr_list(Namespace(rest=["--", "-f", "other.yml"]))
 
 
 def test_cli_reads_the_config_file(tmp_path, capsys, monkeypatch):

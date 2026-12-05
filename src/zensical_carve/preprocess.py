@@ -545,6 +545,10 @@ def _missing_attr_list(args: argparse.Namespace) -> bool:
             site_config = Path(rest[index + 1])
         elif item.startswith("--config-file="):
             site_config = Path(item.split("=", 1)[1])
+        elif item.startswith("-f") and len(item) > 2:
+            site_config = Path(item[2:])
+    if site_config.suffix.lower() not in (".toml",):
+        return False
     if not site_config.is_file():
         return False
     with site_config.open("rb") as handle:
