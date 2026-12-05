@@ -613,6 +613,15 @@ def test_build_checks_forwarded_site_config(tmp_path, monkeypatch):
     assert not preprocess._missing_attr_list(Namespace(rest=["--", "-f", "other.yml"]))
 
 
+def test_build_without_carve_pages_does_not_warn_about_attr_list(tmp_path, capsys, monkeypatch):
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "zensical.toml").write_text('[project.markdown_extensions]\ntoc = {}\n')
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(preprocess.subprocess, "call", lambda *args, **kwargs: 0)
+    assert main(["build", "--", "--strict"]) == 0
+    assert "markdown_extensions omits attr_list" not in capsys.readouterr().err
+
+
 def test_cli_reads_the_config_file(tmp_path, capsys, monkeypatch):
     _write(
         tmp_path / "zensical.toml",

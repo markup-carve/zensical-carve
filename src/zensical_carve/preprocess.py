@@ -638,7 +638,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"zensical-carve: settings from {settings.source}")
 
     missing_attr_list = False
-    if args.command in ("prepare", "build") and not settings.raw_html:
+    if args.command in ("prepare", "build") and not settings.raw_html and any(docs_dir.rglob("*.crv")):
         try:
             missing_attr_list = _missing_attr_list(args)
         except (OSError, config.tomllib.TOMLDecodeError) as error:
