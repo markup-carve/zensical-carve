@@ -577,6 +577,19 @@ def test_cli_reports_a_failure_with_the_file_and_exits_one(tmp_path, capsys, mon
     assert "page.crv" in capsys.readouterr().err
 
 
+def test_prepare_warns_when_custom_markdown_extensions_omit_attr_list(tmp_path, capsys, monkeypatch):
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "page.crv").write_text("# Hello\n")
+    (tmp_path / "zensical.toml").write_text('markdown_extensions = ["toc"]\n')
+    monkeypatch.chdir(tmp_path)
+    assert main(["prepare"]) == 0
+    assert "markdown_extensions omits attr_list" in capsys.readouterr().err
+
+    (tmp_path / "zensical.toml").write_text('markdown_extensions = ["toc", "attr_list"]\n')
+    assert main(["prepare"]) == 0
+    assert "markdown_extensions omits attr_list" not in capsys.readouterr().err
+
+
 def test_cli_reads_the_config_file(tmp_path, capsys, monkeypatch):
     _write(
         tmp_path / "zensical.toml",

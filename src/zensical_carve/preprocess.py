@@ -606,6 +606,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     if settings.source is not None:
         print(f"zensical-carve: settings from {settings.source}")
 
+    if args.command in ("prepare", "build"):
+        site_config = Path("zensical.toml")
+        if site_config.is_file():
+            try:
+                with site_config.open("rb") as handle:
+                    site = config.tomllib.load(handle)
+            except (OSError, config.tomllib.TOMLDecodeError) as error:
+                print(f"zensical-carve: {site_config}: {error}", file=sys.stderr)
+                return 2
+            extensions = site.get("markdown_extensions")
+            if isinstance(extensions, list) and not any(
+                item == "attr_list" or isinstance(item, dict) and "attr_list" in item
+                for item in extensions
+            ):
+                print(
+                    "zensical-carve: WARNING: markdown_extensions omits attr_list;"
+                    " prepared heading ids will show as text",
+                    file=sys.stderr,
+                )
+
     if args.command == "lint":
         checked = lint_tree(
             docs_dir,
