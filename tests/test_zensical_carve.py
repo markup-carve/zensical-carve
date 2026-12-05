@@ -596,6 +596,9 @@ def test_prepare_warns_when_custom_markdown_extensions_omit_attr_list(tmp_path, 
     (tmp_path / "zensical.toml").write_text('[project.markdown_extensions]\ntoc = {}\n')
     assert main(["build", "--", "--strict"]) == 1
     assert "aborted with 1 lint warnings" in capsys.readouterr().err
+    (tmp_path / "zensical.toml").write_text('[project]\nstrict = true\n[project.markdown_extensions]\ntoc = {}\n')
+    assert main(["build"]) == 1
+    assert "aborted with 1 lint warnings" in capsys.readouterr().err
     assert main(["prepare", "--raw-html"]) == 0
     assert "markdown_extensions omits attr_list" not in capsys.readouterr().err
 

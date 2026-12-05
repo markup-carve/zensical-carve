@@ -536,8 +536,8 @@ def _resolve(args: argparse.Namespace) -> Settings:
     )
 
 
-def _missing_attr_list(args: argparse.Namespace) -> bool:
-    """Whether the active Zensical site config replaces Markdown extensions."""
+def _site_project(args: argparse.Namespace) -> dict[str, object]:
+    """Read the active TOML site's project table, if one is selected."""
     rest = [item for item in getattr(args, "rest", []) if item != "--"]
     site_config = Path("zensical.toml")
     for index, item in enumerate(rest):
@@ -548,13 +548,18 @@ def _missing_attr_list(args: argparse.Namespace) -> bool:
         elif item.startswith("-f") and len(item) > 2:
             site_config = Path(item[2:])
     if site_config.suffix.lower() not in (".toml",):
-        return False
+        return {}
     if not site_config.is_file():
-        return False
+        return {}
     with site_config.open("rb") as handle:
         site = config.tomllib.load(handle)
     project = site.get("project", site)
-    extensions = project.get("markdown_extensions") if isinstance(project, dict) else None
+    return project if isinstance(project, dict) else {}
+
+
+def _missing_attr_list(args: argparse.Namespace) -> bool:
+    """Whether the active Zensical site config replaces Markdown extensions."""
+    extensions = _site_project(args).get("markdown_extensions")
     attr_readers = {"attr_list", "markdown.extensions.attr_list", "extra", "markdown.extensions.extra"}
     if isinstance(extensions, dict):
         return not any(name in extensions for name in attr_readers)
@@ -638,9 +643,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"zensical-carve: settings from {settings.source}")
 
     missing_attr_list = False
+    site_strict = False
     if args.command in ("prepare", "build") and not settings.raw_html and any(docs_dir.rglob("*.crv")):
         try:
             missing_attr_list = _missing_attr_list(args)
+            site_strict = _site_project(args).get("strict") is True
         except (OSError, config.tomllib.TOMLDecodeError) as error:
             print(f"zensical-carve: site config: {error}", file=sys.stderr)
             return 2
@@ -722,7 +729,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     # Zensical's strict mode cannot see these warnings, because they are
     # printed before it starts, so honor its flag here.
     found = len(outcome.findings) + outcome.unprinted + int(missing_attr_list)
-    if found and ("--strict" in rest or "-s" in rest):
+    if found and ("--strict" in rest or "-s" in rest or site_strict):
         print(
             f"zensical-carve: aborted with {found} lint warnings"
             " in strict mode",
