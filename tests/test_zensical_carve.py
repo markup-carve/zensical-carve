@@ -580,14 +580,24 @@ def test_cli_reports_a_failure_with_the_file_and_exits_one(tmp_path, capsys, mon
 def test_prepare_warns_when_custom_markdown_extensions_omit_attr_list(tmp_path, capsys, monkeypatch):
     (tmp_path / "docs").mkdir()
     (tmp_path / "docs" / "page.crv").write_text("# Hello\n")
-    (tmp_path / "zensical.toml").write_text('markdown_extensions = ["toc"]\n')
+    (tmp_path / "zensical.toml").write_text('[project.markdown_extensions]\ntoc = {}\n')
     monkeypatch.chdir(tmp_path)
     assert main(["prepare"]) == 0
     assert "markdown_extensions omits attr_list" in capsys.readouterr().err
 
-    (tmp_path / "zensical.toml").write_text('markdown_extensions = ["toc", "attr_list"]\n')
+    (tmp_path / "zensical.toml").write_text('[project.markdown_extensions]\ntoc = {}\nattr_list = {}\n')
     assert main(["prepare"]) == 0
     assert "markdown_extensions omits attr_list" not in capsys.readouterr().err
+
+
+def test_build_checks_forwarded_site_config(tmp_path, monkeypatch):
+    from argparse import Namespace
+
+    (tmp_path / "zensical.toml").write_text('[project.markdown_extensions]\nattr_list = {}\n')
+    (tmp_path / "other.toml").write_text('[project.markdown_extensions]\ntoc = {}\n')
+    monkeypatch.chdir(tmp_path)
+    assert preprocess._missing_attr_list(Namespace(rest=["--", "-f", "other.toml"]))
+    assert not preprocess._missing_attr_list(Namespace(rest=["--", "-f", "zensical.toml"]))
 
 
 def test_cli_reads_the_config_file(tmp_path, capsys, monkeypatch):

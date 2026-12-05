@@ -536,6 +536,31 @@ def _resolve(args: argparse.Namespace) -> Settings:
     )
 
 
+def _missing_attr_list(args: argparse.Namespace) -> bool:
+    """Whether the active Zensical site config replaces Markdown extensions."""
+    rest = [item for item in getattr(args, "rest", []) if item != "--"]
+    site_config = Path("zensical.toml")
+    for index, item in enumerate(rest):
+        if item in ("-f", "--config-file") and index + 1 < len(rest):
+            site_config = Path(rest[index + 1])
+        elif item.startswith("--config-file="):
+            site_config = Path(item.split("=", 1)[1])
+    if not site_config.is_file():
+        return False
+    with site_config.open("rb") as handle:
+        site = config.tomllib.load(handle)
+    project = site.get("project", site)
+    extensions = project.get("markdown_extensions") if isinstance(project, dict) else None
+    if isinstance(extensions, dict):
+        return "attr_list" not in extensions
+    if isinstance(extensions, list):
+        return not any(
+            item == "attr_list" or isinstance(item, dict) and "attr_list" in item
+            for item in extensions
+        )
+    return False
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Entry point for the ``zensical-carve`` command."""
     parser = argparse.ArgumentParser(
@@ -607,24 +632,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"zensical-carve: settings from {settings.source}")
 
     if args.command in ("prepare", "build"):
-        site_config = Path("zensical.toml")
-        if site_config.is_file():
-            try:
-                with site_config.open("rb") as handle:
-                    site = config.tomllib.load(handle)
-            except (OSError, config.tomllib.TOMLDecodeError) as error:
-                print(f"zensical-carve: {site_config}: {error}", file=sys.stderr)
-                return 2
-            extensions = site.get("markdown_extensions")
-            if isinstance(extensions, list) and not any(
-                item == "attr_list" or isinstance(item, dict) and "attr_list" in item
-                for item in extensions
-            ):
-                print(
-                    "zensical-carve: WARNING: markdown_extensions omits attr_list;"
-                    " prepared heading ids will show as text",
-                    file=sys.stderr,
-                )
+        try:
+            missing_attr_list = _missing_attr_list(args)
+        except (OSError, config.tomllib.TOMLDecodeError) as error:
+            print(f"zensical-carve: site config: {error}", file=sys.stderr)
+            return 2
+        if missing_attr_list:
+            print(
+                "zensical-carve: WARNING: markdown_extensions omits attr_list;"
+                " prepared heading ids will show as text",
+                file=sys.stderr,
+            )
 
     if args.command == "lint":
         checked = lint_tree(
