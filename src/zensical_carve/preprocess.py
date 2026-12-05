@@ -644,10 +644,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     missing_attr_list = False
     site_strict = False
-    if args.command in ("prepare", "build") and not settings.raw_html and any(docs_dir.rglob("*.crv")):
+    if args.command in ("prepare", "build"):
         try:
-            missing_attr_list = _missing_attr_list(args)
             site_strict = _site_project(args).get("strict") is True
+            if not settings.raw_html and any(docs_dir.rglob("*.crv")):
+                missing_attr_list = _missing_attr_list(args)
         except (OSError, config.tomllib.TOMLDecodeError) as error:
             print(f"zensical-carve: site config: {error}", file=sys.stderr)
             return 2

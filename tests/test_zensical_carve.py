@@ -625,6 +625,15 @@ def test_build_without_carve_pages_does_not_warn_about_attr_list(tmp_path, capsy
     assert "markdown_extensions omits attr_list" not in capsys.readouterr().err
 
 
+def test_configured_strict_applies_to_raw_html_lint(tmp_path, capsys, monkeypatch):
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "zensical.toml").write_text('[project]\nstrict = true\n')
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(preprocess, "convert_tree", lambda *args, **kwargs: preprocess.Outcome(findings=["lint warning"]))
+    assert main(["build", "--raw-html"]) == 1
+    assert "aborted with 1 lint warnings" in capsys.readouterr().err
+
+
 def test_cli_reads_the_config_file(tmp_path, capsys, monkeypatch):
     _write(
         tmp_path / "zensical.toml",
