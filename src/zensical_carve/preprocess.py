@@ -555,11 +555,13 @@ def _missing_attr_list(args: argparse.Namespace) -> bool:
         site = config.tomllib.load(handle)
     project = site.get("project", site)
     extensions = project.get("markdown_extensions") if isinstance(project, dict) else None
+    attr_readers = {"attr_list", "markdown.extensions.attr_list", "extra", "markdown.extensions.extra"}
     if isinstance(extensions, dict):
-        return "attr_list" not in extensions
+        return not any(name in extensions for name in attr_readers)
     if isinstance(extensions, list):
         return not any(
-            item == "attr_list" or isinstance(item, dict) and "attr_list" in item
+            item in attr_readers if isinstance(item, str)
+            else isinstance(item, dict) and any(name in item for name in attr_readers)
             for item in extensions
         )
     return False
@@ -635,7 +637,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if settings.source is not None:
         print(f"zensical-carve: settings from {settings.source}")
 
-    if args.command in ("prepare", "build"):
+    missing_attr_list = False
+    if args.command in ("prepare", "build") and not settings.raw_html:
         try:
             missing_attr_list = _missing_attr_list(args)
         except (OSError, config.tomllib.TOMLDecodeError) as error:
@@ -718,7 +721,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     rest = [item for item in args.rest if item != "--"]
     # Zensical's strict mode cannot see these warnings, because they are
     # printed before it starts, so honor its flag here.
-    found = len(outcome.findings) + outcome.unprinted
+    found = len(outcome.findings) + outcome.unprinted + int(missing_attr_list)
     if found and ("--strict" in rest or "-s" in rest):
         print(
             f"zensical-carve: aborted with {found} lint warnings"

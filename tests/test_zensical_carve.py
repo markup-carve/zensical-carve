@@ -589,6 +589,16 @@ def test_prepare_warns_when_custom_markdown_extensions_omit_attr_list(tmp_path, 
     assert main(["prepare"]) == 0
     assert "markdown_extensions omits attr_list" not in capsys.readouterr().err
 
+    (tmp_path / "zensical.toml").write_text('[project.markdown_extensions]\nextra = {}\n')
+    assert main(["prepare"]) == 0
+    assert "markdown_extensions omits attr_list" not in capsys.readouterr().err
+
+    (tmp_path / "zensical.toml").write_text('[project.markdown_extensions]\ntoc = {}\n')
+    assert main(["build", "--", "--strict"]) == 1
+    assert "aborted with 1 lint warnings" in capsys.readouterr().err
+    assert main(["prepare", "--raw-html"]) == 0
+    assert "markdown_extensions omits attr_list" not in capsys.readouterr().err
+
 
 def test_build_checks_forwarded_site_config(tmp_path, monkeypatch):
     from argparse import Namespace
