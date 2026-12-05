@@ -577,6 +577,63 @@ def test_cli_reports_a_failure_with_the_file_and_exits_one(tmp_path, capsys, mon
     assert "page.crv" in capsys.readouterr().err
 
 
+def test_prepare_warns_when_custom_markdown_extensions_omit_attr_list(tmp_path, capsys, monkeypatch):
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "page.crv").write_text("# Hello\n")
+    (tmp_path / "zensical.toml").write_text('[project.markdown_extensions]\ntoc = {}\n')
+    monkeypatch.chdir(tmp_path)
+    assert main(["prepare"]) == 0
+    assert "markdown_extensions omits attr_list" in capsys.readouterr().err
+
+    (tmp_path / "zensical.toml").write_text('[project.markdown_extensions]\ntoc = {}\nattr_list = {}\n')
+    assert main(["prepare"]) == 0
+    assert "markdown_extensions omits attr_list" not in capsys.readouterr().err
+
+    (tmp_path / "zensical.toml").write_text('[project.markdown_extensions]\nextra = {}\n')
+    assert main(["prepare"]) == 0
+    assert "markdown_extensions omits attr_list" not in capsys.readouterr().err
+
+    (tmp_path / "zensical.toml").write_text('[project.markdown_extensions]\ntoc = {}\n')
+    assert main(["build", "--", "--strict"]) == 1
+    assert "aborted with 1 lint warnings" in capsys.readouterr().err
+    (tmp_path / "zensical.toml").write_text('[project]\nstrict = true\n[project.markdown_extensions]\ntoc = {}\n')
+    assert main(["build"]) == 1
+    assert "aborted with 1 lint warnings" in capsys.readouterr().err
+    assert main(["prepare", "--raw-html"]) == 0
+    assert "markdown_extensions omits attr_list" not in capsys.readouterr().err
+
+
+def test_build_checks_forwarded_site_config(tmp_path, monkeypatch):
+    from argparse import Namespace
+
+    (tmp_path / "zensical.toml").write_text('[project.markdown_extensions]\nattr_list = {}\n')
+    (tmp_path / "other.toml").write_text('[project.markdown_extensions]\ntoc = {}\n')
+    monkeypatch.chdir(tmp_path)
+    assert preprocess._missing_attr_list(Namespace(rest=["--", "-f", "other.toml"]))
+    assert preprocess._missing_attr_list(Namespace(rest=["--", "-fother.toml"]))
+    assert not preprocess._missing_attr_list(Namespace(rest=["--", "-f", "zensical.toml"]))
+    (tmp_path / "other.yml").write_text("project:\n  markdown_extensions:\n    - toc\n")
+    assert not preprocess._missing_attr_list(Namespace(rest=["--", "-f", "other.yml"]))
+
+
+def test_build_without_carve_pages_does_not_warn_about_attr_list(tmp_path, capsys, monkeypatch):
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "zensical.toml").write_text('[project.markdown_extensions]\ntoc = {}\n')
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(preprocess.subprocess, "call", lambda *args, **kwargs: 0)
+    assert main(["build", "--", "--strict"]) == 0
+    assert "markdown_extensions omits attr_list" not in capsys.readouterr().err
+
+
+def test_configured_strict_applies_to_raw_html_lint(tmp_path, capsys, monkeypatch):
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "zensical.toml").write_text('[project]\nstrict = true\n')
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(preprocess, "convert_tree", lambda *args, **kwargs: preprocess.Outcome(findings=["lint warning"]))
+    assert main(["build", "--raw-html"]) == 1
+    assert "aborted with 1 lint warnings" in capsys.readouterr().err
+
+
 def test_cli_reads_the_config_file(tmp_path, capsys, monkeypatch):
     _write(
         tmp_path / "zensical.toml",

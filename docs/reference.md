@@ -60,6 +60,11 @@ rendered HTML - Python-Markdown passes a block-level raw HTML through untouched
 that part is not cosmetic. A page whose body is HTML all the way down builds
 fine and then behaves wrong:
 
+If you set a custom `markdown_extensions` list in `zensical.toml`, include
+`attr_list`. Prepared headings use its `{#id}` syntax. Without it, the id is
+shown as text in the heading. `zensical-carve prepare` warns when a custom list
+omits `attr_list`.
+
 | | body is all HTML | headings and code handed back |
 | --- | --- | --- |
 | table of contents | empty | complete |
