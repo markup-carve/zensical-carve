@@ -23,7 +23,3 @@ zensical build
 - [Documentation index](docs/README.md)
 - [Reference](docs/reference.md)
 - [Development](docs/development.md)
-
-## License
-
-[MIT](LICENSE)
