@@ -45,4 +45,4 @@
 # `tests/test_rendering_rulings.py` is what gives the canary something to fail
 # on.
 carve-lang==0.3.0
-pygments-carve==0.2.0
+pygments-carve==0.2.1
