@@ -15,6 +15,7 @@ embeds Carve 0.2.1 and reads AST 3.0 (#73).
 ### Fixes
 
 - `<=>` stays text, and the six new long-arrow spellings render as arrows (#73).
+- Zensical fences highlight the final twelve arrow spellings with pygments-carve 0.2.1 (#75).
 - Warn when custom Zensical extensions omit `attr_list` (#70).
 
 
