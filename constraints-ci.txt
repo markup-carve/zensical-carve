@@ -44,5 +44,5 @@
 # The four that moved are ordinary document constructs, and
 # `tests/test_rendering_rulings.py` is what gives the canary something to fail
 # on.
-carve-lang @ git+https://github.com/markup-carve/carve-py@4181de8aa037c9e653f23da75ea8b9b4a7f8e41b
+carve-lang==0.3.0
 pygments-carve==0.2.0
