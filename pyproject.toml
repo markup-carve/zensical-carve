@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "zensical-carve"
-version = "0.2.0"
+version = "0.2.1"
 description = "Carve markup support for Zensical, the successor to MkDocs"
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -25,7 +25,7 @@ classifiers = [
 ]
 dependencies = [
   # The Carve engine is the published PyO3 binding over carve-rs.
-  "carve-lang>=0.2.0,<0.3.0",
+  "carve-lang>=0.3.0,<0.4.0",
   "pygments-carve>=0.2,<0.3",
   "pymdown-extensions>=10.0",
   "tomli>=2.0; python_version < '3.11'",
@@ -53,3 +53,6 @@ include = ["src", "tests", "README.md", "CHANGELOG.md", "LICENSE"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.uv.sources]
+carve-lang = { git = "https://github.com/markup-carve/carve-py.git", rev = "4181de8aa037c9e653f23da75ea8b9b4a7f8e41b" }
