@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.10"
 resolution-markers = [
     "python_full_version >= '3.11'",
@@ -286,14 +286,14 @@ wheels = [
 
 [[package]]
 name = "pygments-carve"
-version = "0.2.0"
+version = "0.2.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pygments" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/c1/60/ea3c9f81347f5b43f210ed0b3342f3f351012bde4304a619f85bb32dbf80/pygments_carve-0.2.0.tar.gz", hash = "sha256:5a01e49012fcf4262d6c83dcb2e6f78cd3cead58c8b8c41d0ddb5becc94db704", size = 51382, upload-time = "2026-12-04T18:31:06.206Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/da/70/2d9064457f29892d22a9c28adb5a5b82b9115fefd53007d53e18150e5fc1/pygments_carve-0.2.1.tar.gz", hash = "sha256:51ae7d4c44f9a7d287db07070ece734bb8ed9546970e40413b6c5f5bad0f9769", size = 51841, upload-time = "2026-12-12T18:17:57.992Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/53/29/992b620fd00963587729d5cc7e5cb537a18caf2fe85da232721e7af377e7/pygments_carve-0.2.0-py3-none-any.whl", hash = "sha256:129ca40453421bdf3e063c80491136c39f88c97fbed66791f0cb4058cbe13e6d", size = 47484, upload-time = "2026-12-04T18:31:05.099Z" },
+    { url = "https://files.pythonhosted.org/packages/25/3b/23e5e2be95d705e42ecd8b742c0773e1b762bf1a059f743e8b59c4cc6de0/pygments_carve-0.2.1-py3-none-any.whl", hash = "sha256:8c89e0c44436c4370bb00ce2bb325d6e7622f2453c9f493f1efdf99ac2608fa5", size = 47530, upload-time = "2026-12-12T18:17:56.989Z" },
 ]
 
 [[package]]
@@ -558,7 +558,7 @@ zensical = [
 [package.metadata]
 requires-dist = [
     { name = "carve-lang", specifier = ">=0.3.0,<0.4.0" },
-    { name = "pygments-carve", specifier = ">=0.2,<0.3" },
+    { name = "pygments-carve", specifier = ">=0.2.1,<0.3" },
     { name = "pymdown-extensions", specifier = ">=10.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
     { name = "tomli", marker = "python_full_version < '3.11'", specifier = ">=2.0" },
