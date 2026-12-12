@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## 0.2.1 - 2026-12-12
+
+Zensical pages render through the carve-lang 0.3.0 Python binding, which
+embeds Carve 0.2.1 and reads AST 3.0. The published binding will replace the
+exact release-cut pin before publication.
+
+### Fixes
+
+- `<=>` stays text, and the six new long-arrow spellings render as arrows.
+
+
 ## [0.2.0] - 2026-12-04
 
 ### Breaking
