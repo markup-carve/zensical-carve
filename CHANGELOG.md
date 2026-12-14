@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixes
 
-- Requires carve-lang 0.2.1. carve-lang 0.3.0 was withdrawn from PyPI and republished as 0.2.1 with the same contents, so installs that asked for 0.3.0 could not resolve.
+- Requires carve-lang 0.2.1. carve-lang 0.3.0 was withdrawn from PyPI and republished as 0.2.1 with the same contents, so installs that asked for 0.3.0 could not resolve. (#77)
 
 ## 0.2.1 - 2026-12-12
 
