@@ -240,8 +240,13 @@ def lint(
         diagnostics = carve.lint(source, options)["diagnostics"]
     except Exception as error:
         raise CarveError(f"Carve refused the document: {error}") from error
+    # The engine accepts `off` for a parse-channel code such as
+    # include-not-found but still reports it, so drop it here.
+    disabled = {rule for rule, state in (rules or {}).items() if state == "off"}
     findings = []
     for item in diagnostics:
+        if item["code"] in disabled:
+            continue
         origin = item.get("file")
         text = source
         if included and origin and origin != source_path:

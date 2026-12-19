@@ -527,14 +527,11 @@ def _resolve(args: argparse.Namespace) -> Settings:
         # The flag replaces the configured list, options included.
         extra["extension_options"] = {}
     if getattr(args, "lint_rules", None):
-        flags: dict[str, object] = {}
+        flags: dict[str, str] = {}
         for item in args.lint_rules:
-            rule, _, value = item.partition("=")
-            flags[rule] = value or "on"
-        extra["lint_rules"] = {
-            **settings.lint_rules,
-            **config.lint_rules(flags, "--lint-rule"),
-        }
+            rule, equals, value = item.partition("=")
+            flags.update(config.lint_rules({rule: value if equals else "on"}, "--lint-rule"))
+        extra["lint_rules"] = {**settings.lint_rules, **flags}
     if getattr(args, "symbols", None) is not None:
         extra["symbols"] = {
             **settings.symbols,

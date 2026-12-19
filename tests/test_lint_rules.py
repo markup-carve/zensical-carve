@@ -70,3 +70,24 @@ def test_a_malformed_setting_is_refused(tmp_path, monkeypatch, table):
     _docs(tmp_path, MIXED, table)
     with pytest.raises(config.ConfigError, match="lint-rules"):
         config.load()
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [["heading-marker-mixed="], ["heading-marker-mixed=oops", "heading-marker-mixed=off"]],
+)
+def test_a_malformed_flag_is_refused(tmp_path, monkeypatch, capsys, flags):
+    monkeypatch.chdir(tmp_path)
+    _docs(tmp_path, MIXED)
+    argv = ["lint"]
+    for flag in flags:
+        argv += ["--lint-rule", flag]
+    assert main(argv) == 2
+    assert "--lint-rule" in capsys.readouterr().err
+
+
+def test_an_include_rule_turned_off_is_not_a_finding(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    _docs(tmp_path, "{{ missing.txt }}\n")
+    assert main(["lint", "--includes"]) == 1
+    assert main(["lint", "--includes", "--lint-rule", "include-not-found=off"]) == 0
