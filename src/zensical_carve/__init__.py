@@ -211,6 +211,7 @@ def lint(
     include_root: str | None = None,
     source_path: str | None = None,
     caption_hints: bool = False,
+    rules: Mapping[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """The engine's lint findings for one Carve document.
 
@@ -218,7 +219,9 @@ def lint(
     With ``include_root`` and ``source_path`` the pass also lints every
     included file; such a finding carries the root-relative ``file``. The 0.2
     record has no include chain. ``caption_hints`` is kept for 0.1 callers:
-    ``caption-looking-paragraph`` is on by default in Carve 0.2.
+    ``caption-looking-paragraph`` is on by default in Carve 0.2. ``rules`` maps
+    a rule name to ``"on"`` or ``"off"``; Carve 0.2.3 keeps its style rules off
+    unless one is turned on here.
     """
     try:
         import carve
@@ -228,6 +231,8 @@ def lint(
     names = engine_extensions(extensions)
     if names:
         options["extensions"] = names
+    if rules:
+        options["rules"] = dict(rules)
     included = include_root is not None and source_path is not None
     if included:
         options["includes"] = {"root": include_root, "file": source_path}
@@ -235,8 +240,13 @@ def lint(
         diagnostics = carve.lint(source, options)["diagnostics"]
     except Exception as error:
         raise CarveError(f"Carve refused the document: {error}") from error
+    # The engine accepts `off` for a parse-channel code such as
+    # include-not-found but still reports it, so drop it here.
+    disabled = {rule for rule, state in (rules or {}).items() if state == "off"}
     findings = []
     for item in diagnostics:
+        if item["code"] in disabled:
+            continue
         origin = item.get("file")
         text = source
         if included and origin and origin != source_path:
