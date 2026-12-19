@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## 0.2.3 - 2026-12-19
+
+Zensical pages render through carve-lang 0.2.3, and fences highlight with pygments-carve 0.2.2.
+
+### Improvements
+
+- Carve 0.2.3 turns eight style lint rules off by default, so `heading-marker-mixed`, `plus-attach`, `table-column-arity` and the other style rules no longer report unless enabled (#79).
+- New `lint-rules` setting and repeatable `--lint-rule RULE[=on|off]` flag turn a lint rule on or off for `lint`, `prepare` and `build`; an unknown rule name stops the run before any page is read (#80).
+
 ## 0.2.2 - 2026-12-14
 
 ### Fixes
