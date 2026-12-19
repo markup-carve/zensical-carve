@@ -256,6 +256,7 @@ def convert_tree(
     prerender: "prerender_module.Options | None" = None,
     lint_pages: bool = False,
     caption_hints: bool = False,
+    lint_rules: Mapping[str, str] | None = None,
     allow_raw_html: bool = False,
     heading_shift: int = 0,
 ) -> Outcome:
@@ -294,6 +295,7 @@ def convert_tree(
                     include_root,
                     include_rules=False,
                     caption_hints=caption_hints,
+                    lint_rules=lint_rules,
                 )
                 outcome.findings.extend(shown)
                 outcome.unprinted += skipped
@@ -341,6 +343,7 @@ def _findings(
     *,
     include_rules: bool = True,
     caption_hints: bool = False,
+    lint_rules: Mapping[str, str] | None = None,
 ) -> tuple[list[str], int]:
     """One line per finding, and how many include findings were left out.
 
@@ -355,6 +358,7 @@ def _findings(
         include_root=include_root,
         source_path=identity,
         caption_hints=caption_hints,
+        rules=lint_rules,
     ):
         if not include_rules and item["rule"].startswith("include-"):
             skipped += 1
@@ -374,6 +378,7 @@ def lint_tree(
     extensions: Sequence[str] | None = None,
     include_root: str | None = None,
     caption_hints: bool = False,
+    lint_rules: Mapping[str, str] | None = None,
 ) -> Outcome:
     """Lint every ``.crv`` under ``docs_dir`` without writing anything.
 
@@ -391,6 +396,7 @@ def lint_tree(
                     extensions,
                     include_root,
                     caption_hints=caption_hints,
+                    lint_rules=lint_rules,
                 )[0]
             )
         except (CarveError, OSError) as error:
@@ -504,6 +510,13 @@ def _add_caption_hints(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         help="also report a paragraph beside an image or table that reads like a caption",
     )
+    parser.add_argument(
+        "--lint-rule",
+        action="append",
+        dest="lint_rules",
+        metavar="RULE[=on|off]",
+        help="turn a lint rule on (or off with =off); repeat for several",
+    )
 
 
 def _resolve(args: argparse.Namespace) -> Settings:
@@ -513,6 +526,15 @@ def _resolve(args: argparse.Namespace) -> Settings:
     if getattr(args, "extensions", None):
         # The flag replaces the configured list, options included.
         extra["extension_options"] = {}
+    if getattr(args, "lint_rules", None):
+        flags: dict[str, object] = {}
+        for item in args.lint_rules:
+            rule, _, value = item.partition("=")
+            flags[rule] = value or "on"
+        extra["lint_rules"] = {
+            **settings.lint_rules,
+            **config.lint_rules(flags, "--lint-rule"),
+        }
     if getattr(args, "symbols", None) is not None:
         extra["symbols"] = {
             **settings.symbols,
@@ -642,6 +664,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     if settings.source is not None:
         print(f"zensical-carve: settings from {settings.source}")
 
+    if settings.lint_rules:
+        # The engine knows the rule names; one probe beats the same error on
+        # every page.
+        try:
+            lint("", rules=settings.lint_rules)
+        except CarveError as error:
+            print(f"zensical-carve: lint-rules: {error}", file=sys.stderr)
+            return 2
+
     missing_attr_list = False
     site_strict = False
     if args.command in ("prepare", "build"):
@@ -665,6 +696,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             extensions=settings.extensions,
             include_root=config.containment_root(settings),
             caption_hints=settings.caption_hints,
+            lint_rules=settings.lint_rules,
         )
         for line in checked.findings:
             print(f"zensical-carve: {line}", file=sys.stderr)
@@ -698,6 +730,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         extension_options=settings.extension_options,
         lint_pages=settings.lint,
         caption_hints=settings.caption_hints,
+        lint_rules=settings.lint_rules,
         force=settings.force,
         theme=not settings.raw_html,
         symbols=symbols,

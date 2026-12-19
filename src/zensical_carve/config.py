@@ -90,6 +90,8 @@ class Settings:
     lint: bool = False
     caption_hints: bool = False
     """Add the opt-in ``caption-looking-paragraph`` lint hint."""
+    lint_rules: dict[str, str] = field(default_factory=dict)
+    """Lint rules turned ``on`` or ``off``, passed to the engine as ``rules``."""
     raw_html: bool = False
     allow_raw_html: bool = False
     """Emit `=html` blocks and spans verbatim; Carve 0.2 escapes them by default."""
@@ -177,6 +179,7 @@ _READERS: dict[str, str] = {
     "extensions": "extensions",
     "lint": "lint",
     "caption-hints": "caption_hints",
+    "lint-rules": "lint_rules",
     "raw-html": "raw_html",
     "allow-raw-html": "allow_raw_html",
     "heading-shift": "heading_shift",
@@ -259,6 +262,9 @@ def _value(name: str, raw: Any, source: Path) -> Any:
         if not isinstance(raw, bool):
             raise ConfigError(f"{source}: caption-hints must be true or false")
         return raw
+
+    if name == "lint_rules":
+        return lint_rules(raw, f"{source}: lint-rules")
 
     if name == "raw_html":
         if not isinstance(raw, bool):
@@ -346,6 +352,26 @@ def _symbols(raw: Any, source: Path) -> dict[str, str]:
     ):
         raise ConfigError(f"{source}: symbols must map a name to a string")
     return dict(data)
+
+
+def lint_rules(raw: Any, where: str) -> dict[str, str]:
+    """A rule-name table whose values are ``true``/``false`` or ``"on"``/``"off"``.
+
+    Carve 0.2.3 turns its style rules off by default, and this is how a site
+    turns one back on (or a default rule off). Rule names are checked by the
+    engine, which knows them, before any page is read.
+    """
+    if not isinstance(raw, Mapping):
+        raise ConfigError(f"{where} must be a table mapping a rule name to on or off")
+    rules: dict[str, str] = {}
+    for rule, value in raw.items():
+        if value is True or value == "on":
+            rules[rule] = "on"
+        elif value is False or value == "off":
+            rules[rule] = "off"
+        else:
+            raise ConfigError(f"{where}: {rule} must be true, false, \"on\" or \"off\"")
+    return rules
 
 
 def encode(settings: Settings) -> str:

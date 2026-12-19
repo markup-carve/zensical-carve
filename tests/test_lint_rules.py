@@ -1,0 +1,72 @@
+"""The `lint-rules` setting and `--lint-rule` flag reach the engine's `rules` option."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from zensical_carve import config
+from zensical_carve.preprocess import main
+
+MIXED = "= A\n\n# B\n"
+
+
+def _docs(tmp_path: Path, page: str, table: str = "") -> Path:
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "page.crv").write_text(page, encoding="utf-8")
+    (tmp_path / "zensical.toml").write_text(
+        f'site_name = "t"\n[tool.zensical-carve]\n{table}', encoding="utf-8"
+    )
+    return docs
+
+
+@pytest.mark.parametrize("value", ["true", '"on"'])
+def test_the_setting_turns_a_style_rule_on(tmp_path, monkeypatch, capsys, value):
+    monkeypatch.chdir(tmp_path)
+    _docs(tmp_path, MIXED, f"lint-rules = {{ heading-marker-mixed = {value} }}\n")
+    assert main(["lint"]) == 1
+    assert "heading-marker-mixed" in capsys.readouterr().err
+
+
+def test_the_setting_turns_a_default_rule_off(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    _docs(tmp_path, "{#a}\n", 'lint-rules = { unattached-block-attribute = "off" }\n')
+    assert main(["lint"]) == 0
+
+
+def test_the_flag_turns_a_rule_on_and_beats_the_file(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    _docs(tmp_path, MIXED, "lint-rules = { heading-marker-mixed = true }\n")
+    assert main(["lint", "--lint-rule", "heading-marker-mixed=off"]) == 0
+    capsys.readouterr()
+    (tmp_path / "zensical.toml").write_text('site_name = "t"\n', encoding="utf-8")
+    assert main(["lint", "--lint-rule", "heading-marker-mixed"]) == 1
+    assert "heading-marker-mixed" in capsys.readouterr().err
+
+
+def test_prepare_lint_reports_an_enabled_rule(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    _docs(tmp_path, MIXED, "lint = true\nlint-rules = { heading-marker-mixed = true }\n")
+    assert main(["prepare"]) == 0
+    assert "WARNING: docs/page.crv:1:1: heading-marker-mixed" in capsys.readouterr().err
+
+
+def test_an_unknown_rule_stops_before_any_page(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    docs = _docs(tmp_path, MIXED, "lint-rules = { no-such-rule = true }\n")
+    assert main(["prepare"]) == 2
+    assert "unknown rule no-such-rule" in capsys.readouterr().err
+    assert not (docs / "page.md").exists()
+
+
+@pytest.mark.parametrize(
+    "table",
+    ['lint-rules = ["heading-marker-mixed"]\n', "lint-rules = { heading-marker-mixed = 1 }\n"],
+)
+def test_a_malformed_setting_is_refused(tmp_path, monkeypatch, table):
+    monkeypatch.chdir(tmp_path)
+    _docs(tmp_path, MIXED, table)
+    with pytest.raises(config.ConfigError, match="lint-rules"):
+        config.load()

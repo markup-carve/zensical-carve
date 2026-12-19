@@ -144,6 +144,7 @@ that one run. `--config FILE` points at a file directly.
 | --- | --- |
 | `extensions` | list of Carve extension names; an entry `{ name = { option = value } }` also sets that extension's options |
 | `lint` | `true` to report lint findings on every page while preparing, default `false` |
+| `lint-rules` | table turning lint rules on or off, each `true`/`false` or `"on"`/`"off"`; the style rules are off unless listed here |
 | `caption-hints` | kept for 0.1 configurations; `caption-looking-paragraph` is on by default in Carve 0.2 |
 | `emoji` | `none` (default), `unicode`, or `twemoji` |
 | `symbols` | inline table, or a path to a JSON object, mapping a name to what `:name:` renders as |
@@ -196,10 +197,11 @@ render alike.
 Options: `--docs-dir` (default `docs`), `--config FILE`, `--extension NAME`
 (repeatable, enables a Carve extension), `--emoji none|unicode|twemoji`,
 `--symbols FILE.json`, `--prerender LANGUAGE` (repeatable), `--prerender-url
-URL`, `--includes`, `--include-root DIR`, `--lint`, `--caption-hints`,
-`--force`, `--raw-html`. Each has a key in the configuration table above.
-`lint` takes `--docs-dir`, `--config`, `--extension`, `--includes`,
-`--include-root` and `--caption-hints`.
+URL`, `--includes`, `--include-root DIR`, `--lint`, `--lint-rule
+RULE[=on|off]` (repeatable), `--caption-hints`, `--force`, `--raw-html`. Each
+has a key in the configuration table above. `lint` takes `--docs-dir`,
+`--config`, `--extension`, `--includes`, `--include-root`, `--lint-rule` and
+`--caption-hints`.
 
 With `lint` on, `prepare` and `build` print each finding as
 `zensical-carve: WARNING: docs/page.crv:3:1: unattached-block-attribute: ...`
@@ -217,6 +219,30 @@ line with a comment above it:
 ```text
 %% carve-lint-disable-next-line thematic-break-spelling
 ---
+```
+
+### Lint rules
+
+Since Carve 0.2.3 eight style rules are off unless a site turns them on:
+`block-opener-overindented`, `fence-closer-indented`,
+`figure-group-single-panel`, `heading-marker-mixed`,
+`list-item-block-overindented`, `plus-attach`, `slash-emphasis-across-lines`
+and `table-column-arity`. `lint-rules` turns any rule on or off for every
+page; the other rules stay at their defaults:
+
+```toml
+[tool.zensical-carve]
+lint = true
+lint-rules = { heading-marker-mixed = true, unattached-block-attribute = "off" }
+```
+
+`--lint-rule heading-marker-mixed` turns one on for a single run, and
+`--lint-rule heading-marker-mixed=off` turns it off; a flag beats the file for
+the rule it names. A rule name the engine does not know stops the run with
+exit 2 before any page is read:
+
+```
+zensical-carve: lint-rules: Carve refused the document: option rules: unknown rule heading-markers
 ```
 
 `caption-looking-paragraph` flags a paragraph beside an image or table that

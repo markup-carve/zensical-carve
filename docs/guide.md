@@ -97,6 +97,17 @@ thematic break are findings too, and so is a caption-looking paragraph, which
 Carve 0.2 reports by default; see the [reference](reference.md) for the rule ids
 and the suppression comment.
 
+Carve 0.2.3 keeps its style rules (mixed heading markers, overindented blocks
+and the like) off by default. Turn one on, or a default rule off, with
+`lint-rules`:
+
+```toml
+[tool.zensical-carve]
+lint-rules = { heading-marker-mixed = true }
+```
+
+`zensical-carve lint --lint-rule heading-marker-mixed` does the same for one run.
+
 ## Includes and build output
 
 Includes are off by default. Enable them with `includes = true` or
