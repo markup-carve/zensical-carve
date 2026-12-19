@@ -66,18 +66,19 @@ def test_caption_hints_must_be_a_boolean(tmp_path, monkeypatch):
         config.load()
 
 
-@pytest.mark.parametrize(
-    ("page", "rule"),
-    [
-        ("= A\n\n# B\n", "heading-marker-mixed"),
-        ("{#a}\n", "unattached-block-attribute"),
-    ],
-)
-def test_default_rules_are_findings(tmp_path, monkeypatch, capsys, page, rule):
+def test_default_rules_are_findings(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
-    _docs(tmp_path, page)
+    _docs(tmp_path, "{#a}\n")
     assert main(["lint"]) == 1
-    assert rule in capsys.readouterr().err
+    assert "unattached-block-attribute" in capsys.readouterr().err
+
+
+def test_style_rules_are_off_by_default(tmp_path, monkeypatch, capsys):
+    # Carve 0.2.3 turned the eight style rules off unless a document opts in.
+    monkeypatch.chdir(tmp_path)
+    _docs(tmp_path, "= A\n\n# B\n")
+    assert main(["lint"]) == 0
+    assert "heading-marker-mixed" not in capsys.readouterr().err
 
 
 def test_canonical_spellings_lint_clean(tmp_path, monkeypatch):
