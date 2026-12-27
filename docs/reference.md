@@ -109,10 +109,11 @@ title: A whole Carve page
 ```
 
 becomes a page whose `title` Zensical reads, exactly as if you had written the
-front matter in Markdown. Front matter written as `{title: T}`, indented, or
-closed by `...` is rewritten as plain `key: value` lines. The opener may name its format (`--- yaml`), and the
-closer is a bare `---`. Zensical reads YAML only, so front matter in another
-format (`--- toml`) is left out of the page with a warning. A first line of
+front matter in Markdown. Front matter written as `{title: T}`,
+indented, or closed by `...` is rewritten as plain `key: value` lines. The opener
+may name its format (`--- yaml`), and the closer is a bare `---`. Zensical reads
+YAML only, so front matter in another format (`--- toml`) is left out of the page
+with a warning. A first line of
 `---` with no closer makes the whole page front matter, so the page renders
 empty and the build warns; write a thematic break as `***`.
 
@@ -265,11 +266,16 @@ lint` renders nothing, so there it reports such an include (`include-not-found`,
 `include-non-text`) as a finding and exits 1. Without includes, each directive is
 reported as `include-no-resolver`.
 
-A generated page carries `zensical_carve: generated` in its front matter, and
-the `.crv` it came from in `zensical_carve_source`. `clean` deletes a page, and
-`prepare` overwrites one, only when the front matter ends in those two keys and the
-recorded source has the page's name. Any other page counts as written by hand:
-`prepare` reports and skips it, unless you pass `--force`.
+A generated page carries `zensical_carve: generated` in its front matter, the
+`.crv` it came from in `zensical_carve_source` and a checksum of itself in
+`zensical_carve_digest`. `clean` deletes a page only while it still matches that
+checksum. A generated page you edited, copied or moved stays and is named, and so
+is one from release 0.2.3 or earlier, which has no checksum; run `prepare` first
+to have those cleaned.
+
+`prepare` writes a generated page again, edits included. A page without these
+keys, or an edited one under another name than its recorded source, counts as
+written by hand: `prepare` reports and skips it, unless you pass `--force`.
 
 ### Includes
 

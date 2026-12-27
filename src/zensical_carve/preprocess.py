@@ -26,6 +26,7 @@ after a build says so.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -67,6 +68,13 @@ SOURCE_KEY = "zensical_carve_source"
 Zensical attributes every warning to the file it read, and for a Carve page
 that file is the generated one. A reader who lands on ``page.md:7:15`` needs
 one hop back to the source, and this key is it.
+"""
+
+DIGEST_KEY = "zensical_carve_digest"
+"""The SHA-256 of the page without this line.
+
+``clean`` deletes a page only while it still matches, so nothing written into a
+generated page by hand is lost.
 """
 
 
@@ -220,8 +228,15 @@ def convert(
         # an unquoted one would then parse as a mapping or lose its tail. YAML
         # is a superset of JSON, so a JSON string is a valid YAML scalar.
         head.append(f"{SOURCE_KEY}: {json.dumps(source_path.as_posix())}")
-    head.append("---")
-    return "\n".join(head) + "\n\n" + html.rstrip("\n") + "\n"
+    body = "---\n\n" + html.rstrip("\n") + "\n"
+    page = "\n".join([*head, body])
+    if source_path is None:
+        return page
+    return "\n".join([*head, f'{DIGEST_KEY}: "{_digest(page)}"', body])
+
+
+def _digest(page: str) -> str:
+    return hashlib.sha256(page.encode("utf-8")).hexdigest()
 
 
 def _identity(source_path: Path | None, include_root: str | None) -> str | None:
@@ -256,41 +271,58 @@ def _warner(source_path: Path | None):
     return warn
 
 
-def _is_generated(path: Path) -> bool:
-    """Whether this tool wrote ``path``.
+@dataclass(frozen=True)
+class _Record:
+    """What the front matter of a page says about where the page came from."""
 
-    The front matter has to end in the marker and the recorded source, the way
-    :func:`convert` writes them, and that source has to match the file name. A
-    page that only mentions the marker does not count, nor does a renamed copy.
-    A page without a recorded source counts only beside its ``.crv``.
+    #: The recorded source, or ``None`` in a page that names none.
+    source: str | None
+    #: Whether the page is still, character for character, what was written.
+    intact: bool
+
+
+def _record(path: Path) -> _Record | None:
+    """The record :func:`convert` left in ``path``, or ``None`` without one.
+
+    The front matter has to end in the marker and the keys after it, so a page
+    that only mentions the marker has no record.
     """
     try:
-        lines = _front_matter_lines(path)
+        text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
-        return False
-    if lines[-1:] == [GENERATED_MARKER]:
-        return path.with_suffix(".crv").exists()
+        return None
+    lines = text.split("\n")
+    if lines[0].rstrip() != "---":
+        return None
+    end = next((i for i, line in enumerate(lines[1:], 1) if line.rstrip() == "---"), 0)
+    if not end:
+        return None
+    digest = lines[end - 1] if lines[end - 1].startswith(f"{DIGEST_KEY}: ") else ""
+    last = end - 1 if digest else end
+    if lines[1:last][-1:] == [GENERATED_MARKER]:
+        return _Record(None, False)
     prefix = f"{SOURCE_KEY}: "
-    if lines[-2:-1] != [GENERATED_MARKER] or not lines[-1].startswith(prefix):
-        return False
+    if lines[1:last][-2:-1] != [GENERATED_MARKER] or not lines[last - 1].startswith(prefix):
+        return None
     try:
-        source = yaml.safe_load(lines[-1].removeprefix(prefix))
+        source = str(yaml.safe_load(lines[last - 1].removeprefix(prefix)))
     except yaml.YAMLError:
+        return None
+    written = "\n".join(lines[:last] + lines[end:])
+    return _Record(source, digest == f'{DIGEST_KEY}: "{_digest(written)}"')
+
+
+def _is_generated(path: Path) -> bool:
+    """Whether ``path``, which stands beside a ``.crv``, may be written again.
+
+    A page that was edited or comes from an earlier release has to carry the
+    name of its recorded source, so an edited copy under a new name is safe.
+    """
+    record = _record(path)
+    if record is None:
         return False
-    return Path(str(source)).name == path.with_suffix(".crv").name
-
-
-def _front_matter_lines(path: Path) -> list[str]:
-    """The lines between the ``---`` fences, or none when either is missing."""
-    with path.open(encoding="utf-8") as handle:
-        if handle.readline().rstrip() != "---":
-            return []
-        lines: list[str] = []
-        for line in handle:
-            if line.rstrip() == "---":
-                return lines
-            lines.append(line.rstrip())
-    return []
+    named = record.source is None or Path(record.source).name == path.with_suffix(".crv").name
+    return record.intact or named
 
 
 def _sources(docs_dir: Path) -> Iterable[Path]:
@@ -465,13 +497,24 @@ def clean_tree(docs_dir: Path) -> list[Path]:
     """Delete the generated pages, and only those.
 
     The walk goes over the pages rather than the sources, so a page whose
-    source was renamed or deleted goes too.
+    source was renamed or deleted goes too. A page that changed since it was
+    written, or that was copied to another place, stays and is named.
     """
     removed: list[Path] = []
     for target in sorted(docs_dir.rglob("*.md")):
-        if _is_generated(target):
+        record = _record(target)
+        if record is None:
+            continue
+        source = target.with_suffix(".crv")
+        if record.intact and (source.exists() or record.source == source.as_posix()):
             target.unlink()
             removed.append(target)
+        else:
+            print(
+                f"zensical-carve: {target} was changed, moved or written by an earlier release"
+                " - keeping it. Delete it by hand if you do not need it.",
+                file=sys.stderr,
+            )
     return removed
 
 

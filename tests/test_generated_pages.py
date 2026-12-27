@@ -6,6 +6,7 @@ import pytest
 import yaml
 
 from zensical_carve.preprocess import (
+    DIGEST_KEY,
     GENERATED_MARKER,
     SOURCE_KEY,
     clean_tree,
@@ -52,11 +53,71 @@ def test_clean_removes_the_page_of_a_renamed_source(tmp_path):
     assert (docs / "hand.md").exists()
 
 
-def test_a_page_without_a_recorded_source_is_removed_only_beside_its_source(tmp_path):
-    page = f"---\n{GENERATED_MARKER}\n---\n\nx\n"
-    docs = _tree(tmp_path, a_crv="# Hi\n", a_md=page, orphan_md=page)
+@pytest.mark.parametrize("source", ["", 'zensical_carve_source: "docs/a.crv"\n'])
+def test_a_page_without_a_checksum_is_written_again_before_it_is_cleaned(tmp_path, source, capsys):
+    page = f"---\n{GENERATED_MARKER}\n{source}---\n\nx\n"
+    docs = _tree(tmp_path, a_crv="# Hi\n", a_md=page)
 
+    assert clean_tree(docs) == []
+    assert f"{docs / 'a.md'} was changed, moved or written by an earlier release" in capsys.readouterr().err
+    assert convert_tree(docs).written == [docs / "a.md"]
     assert clean_tree(docs) == [docs / "a.md"]
+
+
+def _append(page):
+    page.write_text(page.read_text(encoding="utf-8") + "My own words\n", encoding="utf-8")
+
+
+def _retitle(page):
+    text = page.read_text(encoding="utf-8")
+    page.write_text(text.replace("title: T", "title: Mine"), encoding="utf-8")
+
+
+def _only_the_header(page):
+    page.write_text(page.read_text(encoding="utf-8").split("\n\n")[0] + "\n\nMine\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize("source_exists", [True, False])
+@pytest.mark.parametrize("edit", [_append, _retitle, _only_the_header])
+def test_clean_keeps_a_page_that_was_edited_after_generation(tmp_path, edit, source_exists):
+    docs = _tree(tmp_path, a_crv="---\ntitle: T\n---\n# Hi\n")
+    convert_tree(docs)
+    edit(docs / "a.md")
+    page = (docs / "a.md").read_bytes()
+    if not source_exists:
+        (docs / "a.crv").rename(tmp_path / "a.crv")
+
+    assert clean_tree(docs) == []
+    assert (docs / "a.md").read_bytes() == page
+
+
+def test_clean_keeps_a_renamed_page_and_a_copy_in_another_folder(tmp_path):
+    docs = _tree(tmp_path, a_crv="# Hi\n", b_crv="# There\n")
+    convert_tree(docs)
+    (docs / "sub").mkdir()
+    (docs / "sub" / "b.md").write_bytes((docs / "b.md").read_bytes())
+    (docs / "a.md").rename(docs / "kept.md")
+
+    assert clean_tree(docs) == [docs / "b.md"]
+    assert (docs / "kept.md").exists() and (docs / "sub" / "b.md").exists()
+
+
+def test_a_page_renamed_with_its_source_is_written_again(tmp_path):
+    docs = _tree(tmp_path, a_crv="# Hi\n")
+    convert_tree(docs)
+    (docs / "a.md").rename(docs / "b.md")
+    (docs / "a.crv").rename(docs / "b.crv")
+
+    assert convert_tree(docs).written == [docs / "b.md"]
+
+
+def test_line_endings_from_a_checkout_do_not_count_as_an_edit(tmp_path):
+    docs = _tree(tmp_path, a_crv="# Hi\n")
+    convert_tree(docs)
+    page = docs / "a.md"
+    page.write_bytes(page.read_bytes().replace(b"\n", b"\r\n"))
+
+    assert clean_tree(docs) == [page]
 
 
 def test_long_front_matter_does_not_hide_the_marker(tmp_path):
@@ -97,7 +158,9 @@ def test_front_matter_that_takes_no_appended_key_is_rewritten(tmp_path, front_ma
     convert_tree(docs)
 
     text = (docs / "a.md").read_text(encoding="utf-8")
-    assert yaml.safe_load(text.split("---\n")[1]) == {
+    head = yaml.safe_load(text.split("---\n")[1])
+    assert len(head.pop(DIGEST_KEY)) == 64
+    assert head == {
         "title": "T",
         "hide": ["toc"],
         "draft": True,
