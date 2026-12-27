@@ -333,7 +333,8 @@ def _is_named(record: _Record, path: Path) -> bool:
 
     Only the name: the folder is written the way the run spelled it.
     """
-    return record.source is not None and Path(record.source).stem == path.stem
+    source = Path(record.source or "")
+    return source.suffix.lower() == ".crv" and source.stem == path.stem
 
 
 def _sources(docs_dir: Path) -> Iterable[Path]:
@@ -511,7 +512,7 @@ def clean_tree(docs_dir: Path) -> list[Path]:
     changed, and its source stands beside it. Every other page with a record
     stays and is named.
     """
-    sources = {source.with_suffix(".md") for source in _sources(docs_dir)}
+    sources = {source.with_suffix(".md") for source in _sources(docs_dir) if source.is_file()}
     removed: list[Path] = []
     for target in sorted(docs_dir.rglob("*.md")):
         record = _record(target)

@@ -123,6 +123,22 @@ def test_clean_finds_a_page_under_another_spelling_of_the_folder(tmp_path, monke
     assert clean_tree(docs) == [docs / "a.md"]
 
 
+def test_clean_keeps_a_page_whose_source_cannot_be_read(tmp_path):
+    docs = _tree(tmp_path, a_crv="# Hi\n")
+    convert_tree(docs)
+    (docs / "a.crv").rename(tmp_path / "a.crv")
+    (docs / "a.crv").mkdir()
+
+    assert clean_tree(docs) == []
+
+
+def test_a_page_that_names_another_kind_of_source_is_handwritten(tmp_path):
+    page = f'---\n{GENERATED_MARKER}\n{SOURCE_KEY}: "docs/a.txt"\n---\n\nMine\n'
+    docs = _tree(tmp_path, a_crv="# Hi\n", a_md=page)
+
+    assert convert_tree(docs).skipped == [docs / "a.md"]
+
+
 def test_an_edited_copy_without_its_source_line_is_handwritten(tmp_path):
     docs = _tree(tmp_path, a_crv="# Hi\n")
     convert_tree(docs)
