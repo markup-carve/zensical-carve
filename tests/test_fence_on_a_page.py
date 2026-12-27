@@ -83,6 +83,21 @@ def test_a_link_out_of_a_prefixed_block_keeps_its_target():
     assert 'href="#carve-2-Größe-x"' in out
 
 
+def test_links_inside_a_prefixed_block_follow_its_names(tmp_path):
+    settings = "[tool.zensical-carve]\nallow-raw-html = true\n"
+    (tmp_path / "zensical.toml").write_text(settings, encoding="utf-8")
+    out = _markdown().convert(
+        "```carve\n# Setup\n\n# carve-2-Intro\n```\n\n"
+        "````carve\n# Setup\n\n[jump](#spot) [target](page){name=spot} [t](#Setup:~:text=Hello)\n\n"
+        '```=html\n<a href="#carve-2-Intro">back</a>\n```\n````\n'
+    )
+
+    assert 'href="#carve-2-spot"' in out
+    assert 'name="carve-2-spot"' in out
+    assert 'href="#carve-2-Setup:~:text=Hello"' in out
+    assert '<a href="#carve-2-Intro">back</a>' in out
+
+
 def test_a_prefix_that_is_taken_is_not_used():
     block = "```carve\n# Setup\n```\n\n"
     ids = _ids(_markdown().convert("```carve\n# Setup\n\n# carve-2-Setup\n```\n\n" + block * 3))

@@ -373,7 +373,7 @@ def _render_fence(source: str, md: Any) -> str:
     page = _PageIds.of(md)
     if page is not None:
         if prefix := page.prefix(markup):
-            markup = page.restore_links(render_with(id_prefix=prefix), prefix)
+            markup = page.restore_links(render_with(id_prefix=prefix), markup)
         page.claim(markup)
     if prerender_options is not None:
         from . import prerender
@@ -397,6 +397,8 @@ class _PageIds:
     """
 
     _ID = re.compile(r'<[a-zA-Z][^>]*?\sid="([^"]*)"')
+    _TARGET = re.compile(r'\s(?:id|name)="([^"]*)"')
+    _LINK = re.compile(r'(?<=\shref="#)[^"]*')
 
     def __init__(self) -> None:
         self.reset()
@@ -428,19 +430,24 @@ class _PageIds:
         prefixes = (f"carve-{number}-" for number in itertools.count(self._blocks))
         return next(p for p in prefixes if self._used.isdisjoint(p + ident for ident in ids))
 
-    def restore_links(self, markup: str, prefix: str) -> str:
-        """The markup without the prefix on links that lead out of the block."""
-        ids = {html.unescape(ident) for ident in self._ID.findall(markup)}
+    def restore_links(self, prefixed: str, markup: str) -> str:
+        """The prefixed block with every link that leads out of it as in ``markup``.
+
+        Both hold the same links in the same order, so a link the engine did not
+        touch, in raw HTML for instance, is equal in both.
+        """
+        links = self._LINK.findall(markup)
+        if len(links) != len(self._LINK.findall(prefixed)):
+            return prefixed
+        targets = {html.unescape(name) for name in self._TARGET.findall(markup)}
+        originals = iter(links)
 
         def restore(match: re.Match[str]) -> str:
-            target = html.unescape(match.group("target"))
-            if ids.isdisjoint((prefix + target, prefix + unquote(target))):
-                return f'{match.group("tag")}{match.group("target")}"'
-            return match.group(0)
+            original = next(originals)
+            target = html.unescape(original).partition(":~:")[0]
+            return match.group(0) if targets & {target, unquote(target)} else original
 
-        return re.sub(
-            rf'(?P<tag><a\b[^>]*?\shref="#){re.escape(prefix)}(?P<target>[^"]*)"', restore, markup
-        )
+        return self._LINK.sub(restore, prefixed)
 
     def claim(self, markup: str) -> None:
         self._used.update(self._ID.findall(markup))
