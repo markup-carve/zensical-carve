@@ -168,9 +168,13 @@ def _block_mapping(front_matter: str) -> str:
         return front_matter
     if not isinstance(node, yaml.MappingNode):
         return front_matter
+    if not node.value:
+        return ""
     node.flow_style = False
     text = yaml.serialize(node, allow_unicode=True, width=sys.maxsize)
-    return text.removesuffix("...\n").removesuffix("\n")
+    if text.endswith("\n...\n"):
+        text = text.removesuffix("...\n")
+    return text.removesuffix("\n")
 
 
 def convert(
@@ -305,8 +309,10 @@ def _record(path: Path) -> _Record | None:
     if lines[1:last][-2:-1] != [GENERATED_MARKER] or not lines[last - 1].startswith(prefix):
         return None
     try:
-        source = str(yaml.safe_load(lines[last - 1].removeprefix(prefix)))
-    except yaml.YAMLError:
+        source = json.loads(lines[last - 1].removeprefix(prefix))
+    except ValueError:
+        return None
+    if not isinstance(source, str):
         return None
     written = "\n".join(lines[:last] + lines[end:])
     return _Record(source, digest == f'{DIGEST_KEY}: "{_digest(written)}"')
