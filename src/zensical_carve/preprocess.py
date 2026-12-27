@@ -35,6 +35,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, Mapping, Sequence
 
+import yaml
+
 from . import CarveError, config, lint, prerender as prerender_module, render, symbols as symbol_module
 from .config import ConfigError, Settings
 from .theme import adapt
@@ -129,13 +131,38 @@ def _zensical_front_matter(source: str, source_path: Path | None) -> str:
         return ""
     body, format_token, _ = _split_front_matter(source)
     if format_token.lower() in ("", "yaml"):
-        return body
+        return _block_mapping(body)
     print(
         f"zensical-carve: {where}front matter in format '{format_token}' is not"
         " passed to Zensical, which reads YAML only",
         file=sys.stderr,
     )
     return ""
+
+
+def _block_mapping(front_matter: str) -> str:
+    """The front matter in a shape that takes another key on a line of its own.
+
+    An ordinary block mapping is returned as written. ``{title: T}``, an
+    indented mapping and one closed by ``...`` are valid YAML too, but a key
+    appended to them is not, and Zensical refuses to build such a page. Those
+    are written out again as a block mapping. The rewrite works on the node
+    tree, so scalars and tags stay as the author spelled them.
+    """
+    try:
+        if isinstance(yaml.compose(f"{front_matter}\n{GENERATED_MARKER}"), yaml.MappingNode):
+            return front_matter
+    except yaml.YAMLError:
+        pass
+    try:
+        node = yaml.compose(f"{front_matter}\n")
+    except yaml.YAMLError:
+        return front_matter
+    if not isinstance(node, yaml.MappingNode):
+        return front_matter
+    node.flow_style = False
+    text = yaml.serialize(node, allow_unicode=True, width=sys.maxsize)
+    return text.removesuffix("...\n").removesuffix("\n")
 
 
 def convert(
@@ -159,7 +186,7 @@ def convert(
     ``theme=False`` for the raw HTML, which is higher fidelity and less
     integrated.
     """
-    front_matter = _zensical_front_matter(source, source_path)
+    front_matter = _zensical_front_matter(source.removeprefix("\ufeff"), source_path)
     html = render(
         source,
         extensions=extensions,
@@ -230,14 +257,40 @@ def _warner(source_path: Path | None):
 
 
 def _is_generated(path: Path) -> bool:
-    """A generated page carries the marker in its front matter."""
+    """Whether this tool wrote ``path``.
+
+    The front matter has to end in the marker and the recorded source, the way
+    :func:`convert` writes them, and that source has to match the file name. A
+    page that only mentions the marker does not count, nor does a renamed copy.
+    A page without a recorded source counts only beside its ``.crv``.
+    """
     try:
-        with path.open(encoding="utf-8") as handle:
-            head = handle.read(4096)
-    except OSError:
+        lines = _front_matter_lines(path)
+    except (OSError, UnicodeDecodeError):
         return False
-    front_matter, _, _ = _split_front_matter(head)
-    return GENERATED_MARKER in front_matter
+    if lines[-1:] == [GENERATED_MARKER]:
+        return path.with_suffix(".crv").exists()
+    prefix = f"{SOURCE_KEY}: "
+    if lines[-2:-1] != [GENERATED_MARKER] or not lines[-1].startswith(prefix):
+        return False
+    try:
+        source = yaml.safe_load(lines[-1].removeprefix(prefix))
+    except yaml.YAMLError:
+        return False
+    return Path(str(source)).name == path.with_suffix(".crv").name
+
+
+def _front_matter_lines(path: Path) -> list[str]:
+    """The lines between the ``---`` fences, or none when either is missing."""
+    with path.open(encoding="utf-8") as handle:
+        if handle.readline().rstrip() != "---":
+            return []
+        lines: list[str] = []
+        for line in handle:
+            if line.rstrip() == "---":
+                return lines
+            lines.append(line.rstrip())
+    return []
 
 
 def _sources(docs_dir: Path) -> Iterable[Path]:
@@ -274,7 +327,7 @@ def convert_tree(
     outcome = Outcome()
     for source_path in _sources(docs_dir):
         target = source_path.with_suffix(".md")
-        if target.exists() and not _is_generated(target) and not force:
+        if target.exists() and not force and not _is_generated(target):
             print(
                 f"zensical-carve: {target} exists and was not generated here - skipping."
                 " Rename it, or pass --force.",
@@ -409,11 +462,14 @@ def lint_tree(
 
 
 def clean_tree(docs_dir: Path) -> list[Path]:
-    """Delete the generated pages, and only those."""
+    """Delete the generated pages, and only those.
+
+    The walk goes over the pages rather than the sources, so a page whose
+    source was renamed or deleted goes too.
+    """
     removed: list[Path] = []
-    for source_path in _sources(docs_dir):
-        target = source_path.with_suffix(".md")
-        if target.exists() and _is_generated(target):
+    for target in sorted(docs_dir.rglob("*.md")):
+        if _is_generated(target):
             target.unlink()
             removed.append(target)
     return removed

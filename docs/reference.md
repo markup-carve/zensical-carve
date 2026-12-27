@@ -109,7 +109,8 @@ title: A whole Carve page
 ```
 
 becomes a page whose `title` Zensical reads, exactly as if you had written the
-front matter in Markdown. The opener may name its format (`--- yaml`), and the
+front matter in Markdown. Front matter written as `{title: T}`, indented, or
+closed by `...` is rewritten as plain `key: value` lines. The opener may name its format (`--- yaml`), and the
 closer is a bare `---`. Zensical reads YAML only, so front matter in another
 format (`--- toml`) is left out of the page with a warning. A first line of
 `---` with no closer makes the whole page front matter, so the page renders
@@ -191,7 +192,7 @@ render alike.
 | --- | --- |
 | `zensical-carve prepare` | render every `.crv` under `docs/` to a sibling `.md` |
 | `zensical-carve build` | `prepare`, then run `zensical build`; extra arguments pass through |
-| `zensical-carve clean` | delete the generated pages, and only those |
+| `zensical-carve clean` | delete the generated pages, and only those, also when their `.crv` is gone |
 | `zensical-carve lint` | report lint findings on every `.crv` page; exit 1 when there are any |
 
 Options: `--docs-dir` (default `docs`), `--config FILE`, `--extension NAME`
@@ -264,10 +265,11 @@ lint` renders nothing, so there it reports such an include (`include-not-found`,
 `include-non-text`) as a finding and exits 1. Without includes, each directive is
 reported as `include-no-resolver`.
 
-A generated page carries `zensical_carve: generated` in its front matter. That
-marker is what `clean` deletes on, and what stops `prepare` from overwriting a
-page you wrote by hand - it reports and skips instead, unless you pass
-`--force`.
+A generated page carries `zensical_carve: generated` in its front matter, and
+the `.crv` it came from in `zensical_carve_source`. `clean` deletes a page, and
+`prepare` overwrites one, only when the front matter ends in those two keys and the
+recorded source has the page's name. Any other page counts as written by hand:
+`prepare` reports and skips it, unless you pass `--force`.
 
 ### Includes
 
