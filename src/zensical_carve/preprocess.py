@@ -26,6 +26,7 @@ after a build says so.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -34,6 +35,8 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, Mapping, Sequence
+
+import yaml
 
 from . import CarveError, config, lint, prerender as prerender_module, render, symbols as symbol_module
 from .config import ConfigError, Settings
@@ -65,6 +68,13 @@ SOURCE_KEY = "zensical_carve_source"
 Zensical attributes every warning to the file it read, and for a Carve page
 that file is the generated one. A reader who lands on ``page.md:7:15`` needs
 one hop back to the source, and this key is it.
+"""
+
+DIGEST_KEY = "zensical_carve_digest"
+"""The SHA-256 of the page without this line.
+
+``clean`` deletes a page only while it still matches and its source is there, so
+nothing written into a generated page by hand is lost.
 """
 
 
@@ -129,13 +139,42 @@ def _zensical_front_matter(source: str, source_path: Path | None) -> str:
         return ""
     body, format_token, _ = _split_front_matter(source)
     if format_token.lower() in ("", "yaml"):
-        return body
+        return _block_mapping(body)
     print(
         f"zensical-carve: {where}front matter in format '{format_token}' is not"
         " passed to Zensical, which reads YAML only",
         file=sys.stderr,
     )
     return ""
+
+
+def _block_mapping(front_matter: str) -> str:
+    """The front matter in a shape that takes another key on a line of its own.
+
+    An ordinary block mapping is returned as written. ``{title: T}``, an
+    indented mapping and one closed by ``...`` are valid YAML too, but a key
+    appended to them is not, and Zensical refuses to build such a page. Those
+    are written out again as a block mapping. The rewrite works on the node
+    tree, so scalars and tags stay as the author spelled them.
+    """
+    try:
+        if isinstance(yaml.compose(f"{front_matter}\n{GENERATED_MARKER}"), yaml.MappingNode):
+            return front_matter
+    except yaml.YAMLError:
+        pass
+    try:
+        node = yaml.compose(f"{front_matter}\n")
+    except yaml.YAMLError:
+        return front_matter
+    if not isinstance(node, yaml.MappingNode):
+        return front_matter
+    if not node.value:
+        return ""
+    node.flow_style = False
+    text = yaml.serialize(node, allow_unicode=True, width=sys.maxsize)
+    if text.endswith("\n...\n"):
+        text = text.removesuffix("...\n")
+    return text.removesuffix("\n")
 
 
 def convert(
@@ -159,7 +198,7 @@ def convert(
     ``theme=False`` for the raw HTML, which is higher fidelity and less
     integrated.
     """
-    front_matter = _zensical_front_matter(source, source_path)
+    front_matter = _zensical_front_matter(source.removeprefix("\ufeff"), source_path)
     html = render(
         source,
         extensions=extensions,
@@ -193,8 +232,15 @@ def convert(
         # an unquoted one would then parse as a mapping or lose its tail. YAML
         # is a superset of JSON, so a JSON string is a valid YAML scalar.
         head.append(f"{SOURCE_KEY}: {json.dumps(source_path.as_posix())}")
-    head.append("---")
-    return "\n".join(head) + "\n\n" + html.rstrip("\n") + "\n"
+    body = "---\n\n" + html.rstrip("\n") + "\n"
+    page = "\n".join([*head, body])
+    if source_path is None:
+        return page
+    return "\n".join([*head, f'{DIGEST_KEY}: "{_digest(page)}"', body])
+
+
+def _digest(page: str) -> str:
+    return hashlib.sha256(page.encode("utf-8")).hexdigest()
 
 
 def _identity(source_path: Path | None, include_root: str | None) -> str | None:
@@ -229,15 +275,66 @@ def _warner(source_path: Path | None):
     return warn
 
 
-def _is_generated(path: Path) -> bool:
-    """A generated page carries the marker in its front matter."""
+@dataclass(frozen=True)
+class _Record:
+    """What the front matter of a page says about where the page came from."""
+
+    #: The recorded source, or ``None`` in a page that names none.
+    source: str | None
+    #: Whether the page is still, character for character, what was written.
+    intact: bool
+
+
+def _record(path: Path) -> _Record | None:
+    """The record :func:`convert` left in ``path``, or ``None`` without one.
+
+    The front matter has to end in the marker and the keys after it, so a page
+    that only mentions the marker has no record.
+    """
     try:
-        with path.open(encoding="utf-8") as handle:
-            head = handle.read(4096)
-    except OSError:
-        return False
-    front_matter, _, _ = _split_front_matter(head)
-    return GENERATED_MARKER in front_matter
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    lines = text.split("\n")
+    if lines[0].rstrip() != "---":
+        return None
+    end = next((i for i, line in enumerate(lines[1:], 1) if line.rstrip() == "---"), 0)
+    if not end:
+        return None
+    digest = lines[end - 1] if lines[end - 1].startswith(f"{DIGEST_KEY}: ") else ""
+    last = end - 1 if digest else end
+    if lines[1:last][-1:] == [GENERATED_MARKER]:
+        return None if digest else _Record(None, False)
+    prefix = f"{SOURCE_KEY}: "
+    if lines[1:last][-2:-1] != [GENERATED_MARKER] or not lines[last - 1].startswith(prefix):
+        return None
+    try:
+        source = json.loads(lines[last - 1].removeprefix(prefix))
+    except ValueError:
+        return None
+    if not isinstance(source, str):
+        return None
+    written = "\n".join(lines[:last] + lines[end:])
+    return _Record(source, digest == f'{DIGEST_KEY}: "{_digest(written)}"')
+
+
+def _is_generated(path: Path) -> bool:
+    """Whether ``path``, which stands beside a ``.crv``, may be written again.
+
+    A page that was edited or comes from an earlier release has to carry the
+    name of its recorded source, so an edited copy under a new name is safe.
+    """
+    record = _record(path)
+    return record is not None and (record.intact or record.source is None or _is_named(record, path))
+
+
+def _is_named(record: _Record, path: Path) -> bool:
+    """Whether the recorded source has the name of ``path``.
+
+    Only the name: the folder is written the way the run spelled it.
+    """
+    name = Path(record.source or "").name
+    return name[-4:].lower() == ".crv" and Path(name).with_suffix(".md").name == path.name
 
 
 def _sources(docs_dir: Path) -> Iterable[Path]:
@@ -274,7 +371,7 @@ def convert_tree(
     outcome = Outcome()
     for source_path in _sources(docs_dir):
         target = source_path.with_suffix(".md")
-        if target.exists() and not _is_generated(target) and not force:
+        if target.exists() and not force and not _is_generated(target):
             print(
                 f"zensical-carve: {target} exists and was not generated here - skipping."
                 " Rename it, or pass --force.",
@@ -409,13 +506,27 @@ def lint_tree(
 
 
 def clean_tree(docs_dir: Path) -> list[Path]:
-    """Delete the generated pages, and only those."""
+    """Delete the generated pages, and only those.
+
+    A page goes only while ``prepare`` would write it again as it is: it has not
+    changed, and its source stands beside it. Every other page with a record
+    stays and is named.
+    """
+    sources = {source.with_suffix(".md") for source in _sources(docs_dir) if os.path.isfile(source)}
     removed: list[Path] = []
-    for source_path in _sources(docs_dir):
-        target = source_path.with_suffix(".md")
-        if target.exists() and _is_generated(target):
+    for target in sorted(docs_dir.rglob("*.md")):
+        record = _record(target)
+        if record is None:
+            continue
+        if record.intact and target in sources and _is_named(record, target):
             target.unlink()
             removed.append(target)
+        else:
+            print(
+                f"zensical-carve: {target} was changed, has lost its source or comes from an"
+                " earlier release - keeping it. Delete it by hand if you do not need it.",
+                file=sys.stderr,
+            )
     return removed
 
 

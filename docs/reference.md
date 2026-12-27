@@ -109,9 +109,11 @@ title: A whole Carve page
 ```
 
 becomes a page whose `title` Zensical reads, exactly as if you had written the
-front matter in Markdown. The opener may name its format (`--- yaml`), and the
-closer is a bare `---`. Zensical reads YAML only, so front matter in another
-format (`--- toml`) is left out of the page with a warning. A first line of
+front matter in Markdown. Front matter written as `{title: T}`,
+indented, or closed by `...` is rewritten as plain `key: value` lines. The opener
+may name its format (`--- yaml`), and the closer is a bare `---`. Zensical reads
+YAML only, so front matter in another format (`--- toml`) is left out of the page
+with a warning. A first line of
 `---` with no closer makes the whole page front matter, so the page renders
 empty and the build warns; write a thematic break as `***`.
 
@@ -191,7 +193,7 @@ render alike.
 | --- | --- |
 | `zensical-carve prepare` | render every `.crv` under `docs/` to a sibling `.md` |
 | `zensical-carve build` | `prepare`, then run `zensical build`; extra arguments pass through |
-| `zensical-carve clean` | delete the generated pages, and only those |
+| `zensical-carve clean` | delete the generated pages that `prepare` can write again |
 | `zensical-carve lint` | report lint findings on every `.crv` page; exit 1 when there are any |
 
 Options: `--docs-dir` (default `docs`), `--config FILE`, `--extension NAME`
@@ -264,10 +266,16 @@ lint` renders nothing, so there it reports such an include (`include-not-found`,
 `include-non-text`) as a finding and exits 1. Without includes, each directive is
 reported as `include-no-resolver`.
 
-A generated page carries `zensical_carve: generated` in its front matter. That
-marker is what `clean` deletes on, and what stops `prepare` from overwriting a
-page you wrote by hand - it reports and skips instead, unless you pass
-`--force`.
+A generated page carries `zensical_carve: generated` in its front matter, the
+`.crv` it came from in `zensical_carve_source` and a checksum of itself in
+`zensical_carve_digest`. `clean` deletes a page only while it still matches that
+checksum and its `.crv` is beside it. A generated page you edited or renamed, and
+one whose `.crv` is gone, stays and is named. So is a page from release 0.2.3 or
+earlier, which has no checksum; run `prepare` first to have those cleaned.
+
+`prepare` writes a generated page again, edits included. A page without these
+keys, or an edited one under another name than its recorded source, counts as
+written by hand: `prepare` reports and skips it, unless you pass `--force`.
 
 ### Includes
 
