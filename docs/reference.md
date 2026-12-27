@@ -96,6 +96,15 @@ so add a rule for them (Material has no diff styling of its own):
 .md-typeset pre.has-diff .line.diff.remove .diff-marker { color: #cf222e; }
 ```
 
+A code block a Markdown fence cannot carry is highlighted while the page is
+prepared instead: one with a tab, a blank line at its start or end or a line of
+spaces, which Python-Markdown would change, and one with an attribute or title
+the fence line does not take. It has the same colors, but its lines and line
+numbers carry no anchors.
+
+A ` ```carve ` example in a `.crv` page is highlighted under the alias `crv`, so
+a site that registers the `carve` fence shows its source.
+
 Pass `--raw-html` if you want the unadapted HTML anyway.
 
 Carve front matter is lifted rather than rendered:
