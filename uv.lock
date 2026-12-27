@@ -541,6 +541,7 @@ dependencies = [
     { name = "carve-lang" },
     { name = "pygments-carve" },
     { name = "pymdown-extensions" },
+    { name = "pyyaml" },
     { name = "tomli", marker = "python_full_version < '3.11'" },
 ]
 
@@ -561,6 +562,7 @@ requires-dist = [
     { name = "pygments-carve", specifier = ">=0.2.1,<0.3" },
     { name = "pymdown-extensions", specifier = ">=10.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
+    { name = "pyyaml", specifier = ">=6.0" },
     { name = "tomli", marker = "python_full_version < '3.11'", specifier = ">=2.0" },
     { name = "zensical", marker = "extra == 'dev'", specifier = ">=0.0.56" },
     { name = "zensical", marker = "extra == 'zensical'", specifier = ">=0.0.56" },
