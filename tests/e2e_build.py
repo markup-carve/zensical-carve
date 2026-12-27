@@ -9,6 +9,7 @@ it resolves a custom fence, discovers pages, or strips front matter.
 
 from __future__ import annotations
 
+import html
 import re
 import subprocess
 import sys
@@ -115,8 +116,8 @@ def main() -> int:
             _fail("the fence ignored the emoji setting in [tool.zensical-carve]")
 
         whole = (site / "site" / "whole" / "index.html").read_text(encoding="utf-8")
-        tsv = whole[whole.find('language-tsv'):]
-        if 'class="ow">,</span>' not in whole or not re.search(r'class="ow">[ \t]+</span>', tsv):
+        tsv = html.unescape(whole[whole.find('language-tsv'):])
+        if 'class="ow">,</span>' not in whole or not re.search(r'class="ow">\t</span>', tsv):
             _fail("CSV and TSV separators did not reach the theme highlighter")
         if "Whole page mode" not in whole:
             _fail("the whole page did not render")
