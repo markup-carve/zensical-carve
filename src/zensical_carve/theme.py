@@ -28,6 +28,7 @@ import functools
 import html
 import re
 
+from markdown.util import BLOCK_LEVEL_ELEMENTS
 from pygments.lexers import get_lexer_by_name
 from pygments.util import ClassNotFound
 
@@ -35,8 +36,7 @@ from .prerender import KROKI_LANGUAGES
 
 __all__ = ["adapt"]
 
-_SECTION_OPEN = re.compile(r"[ \t]*<section\b[^>]*>[ \t]*\n?")
-_SECTION_CLOSE = re.compile(r"[ \t]*</section>[ \t]*\n?")
+_HEADING_NEXT = re.compile(r"\s*<h[1-6]\b")
 _HEADING = re.compile(
     r"[ \t]*<h(?P<level>[1-6])(?P<attrs>[^>]*)>(?P<text>.*?)</h(?P=level)>[ \t]*",
     re.DOTALL,
@@ -57,6 +57,33 @@ _BLANK_RUN = re.compile(r"\n{3,}")
 _CODE_OPTIONS = frozenset({"title", "class", "id", "data-line-start", "data-highlight"})
 _FENCE_LANGUAGE = re.compile(r"[\w#.+-]*")
 _FENCE_NAME = re.compile(r"[^\s={}\"'&<>]+")
+_TAG = re.compile(
+    r"<!--.*?-->|<(?P<raw>script|style)\b.*?</(?P=raw)\s*>"
+    r"|<(?P<end>/?)(?P<tag>[a-zA-Z][-\w]*)(?:\"[^\"]*\"|'[^']*'|[^'\">])*>",
+    re.DOTALL,
+)
+_VOID = frozenset(
+    (
+        "area", "base", "br", "col", "embed", "hr", "img",
+        "input", "link", "meta", "param", "source", "track", "wbr",
+    )
+)
+#: Heading text in pieces: math, which the theme's own extension wraps, a tag, or text.
+_HEADING_PART = re.compile(
+    r"(?P<math><span class=\"math\b[^>]*>.*?</span>)|(?P<markup><[^>]*>)|[^<]+", re.DOTALL
+)
+#: What the inline parsers of the default Markdown extensions react to.
+_INLINE = re.compile(
+    r"[\\`*{}\[\]$^~]|(?<!\w)_+|_+(?!\w)|={2,}|\+{2,}|:(?=//|[-+\w]+:)|(?<=\bwww)\.|@(?=[-\w]+\.)"
+)
+#: The same for text, where Markdown also has closing hashes, mentions and symbols.
+_TEXT = re.compile(
+    _INLINE.pattern + r"|[#@]|=(?=/=)|\+(?=/-)|\((?=(?:c|r|tm)\))|(?<=\d)/(?=\d)|(?<=\bc)/(?=o\b)"
+    r"|(?<=\d)(?:st|nd|rd|th)\b",
+    re.IGNORECASE,
+)
+_IN_TAG = re.compile(r"[\\`$\[\]]|\+{2,}")
+_ATTR_NAME = re.compile(r"[^ \t\n={}\"&]+")
 _BLANK_EDGE = re.compile(r"\A\n|^[ ]+$|\n\n\Z", re.MULTILINE)
 #: Carve's heading permalink; Zensical's ``toc.permalink`` adds its own.
 _PERMALINK = re.compile(r'\s*<a\b[^>]*\bclass="(?:[^"]*\s)?permalink(?:\s[^"]*)?"[^>]*>.*?</a>', re.DOTALL)
@@ -89,22 +116,67 @@ def _code_attrs(pre_attrs: dict[str, str], figure: dict[str, str]) -> dict[str, 
     return merged
 
 
-def _heading_id(section_ids: list[str], attrs: dict[str, str]) -> str:
-    """Carve puts the id on the section, not on the heading inside it."""
-    if "id" in attrs:
-        return attrs["id"]
-    return section_ids[-1] if section_ids else ""
+class _Containers:
+    """The HTML elements open at a point of the page, counted as Python-Markdown does.
+
+    Inside one, Python-Markdown passes everything through as text.
+    """
+
+    def __init__(self) -> None:
+        self._open: list[str] = []
+
+    def feed(self, chunk: str) -> None:
+        for match in _TAG.finditer(chunk):
+            tag = (match.group("tag") or "").lower()
+            if not tag or tag in _VOID or match.group(0).endswith("/>"):
+                continue
+            if not match.group("end"):
+                if self._open or tag in BLOCK_LEVEL_ELEMENTS:
+                    self._open.append(tag)
+            elif tag in self._open:
+                while self._open.pop() != tag:
+                    pass
+
+    def __bool__(self) -> bool:
+        return bool(self._open)
 
 
-def _markdown_heading(level: int, text: str, ident: str, classes: str) -> str:
-    """A Markdown heading line, with attr_list carrying id and classes."""
-    text = " ".join(_PERMALINK.sub("", text).split())
+def _references(match: re.Match[str]) -> str:
+    return "".join(f"&#{ord(character)};" for character in match.group(0))
+
+
+def _heading_text(text: str) -> str:
+    """The heading's inline HTML, with no character left that Markdown would read."""
     parts = []
-    if ident:
-        parts.append(f"#{ident}")
-    parts.extend(f".{name}" for name in classes.split())
-    suffix = f" {{{' '.join(parts)}}}" if parts else ""
-    return f"\n\n{'#' * level} {text}{suffix}\n\n"
+    for match in _HEADING_PART.finditer(text):
+        if match.group("math"):
+            parts.append(match.group(0))
+        else:
+            sensitive = _IN_TAG if match.group("markup") else _TEXT
+            parts.append(sensitive.sub(_references, match.group(0)))
+    return "".join(parts)
+
+
+def _markdown_heading(level: int, text: str, attrs: dict[str, str]) -> str | None:
+    """A Markdown heading line, with attr_list carrying the attributes.
+
+    ``None`` when a Markdown line cannot carry the heading.
+    """
+    text = " ".join(_PERMALINK.sub("", text).split())
+    names = [f"#{attrs['id']}"] if attrs.get("id") else []
+    names += [f".{name}" for name in attrs.get("class", "").split()]
+    if not text or any(_INLINE.search(name) or not _ATTR_NAME.fullmatch(name) for name in names):
+        return None
+    if any("\n" in value for value in attrs.values()):
+        return None
+    others = {
+        name: _INLINE.sub(_references, value)
+        for name, value in attrs.items()
+        if name not in ("id", "class")
+    }
+    inner = (" ".join(names) + _attr_text(others)).strip()
+    suffix = f" {{{inner}}}" if inner else ""
+    return f"{'#' * level} {_heading_text(text)}{suffix}"
 
 
 def _attr_text(attrs: dict[str, str]) -> str:
@@ -332,11 +404,16 @@ def _html_chunk(chunk: str) -> str:
 def adapt(carve_html: str) -> str:
     """Rewrite Carve's HTML into the hybrid page body."""
     out = carve_html
-    section_ids: list[str] = []
+    containers = _Containers()
+    # Whether each open section gave its id to a Markdown heading and was dropped.
+    dropped: list[bool] = []
+    heading_id = ""
 
-    # Sections are dropped rather than kept: they carry the heading's id, which
-    # moves onto the heading itself, and a Markdown heading cannot live inside
-    # a raw HTML block anyway - Python-Markdown would pass it through as text.
+    # The section around a heading is dropped rather than kept: it carries the
+    # heading's id, which moves onto the heading itself, and a Markdown heading
+    # cannot live inside a raw HTML block anyway - Python-Markdown would pass it
+    # through as text. Any other section stays, and so does a heading inside a
+    # list item, a quote or an admonition.
     blocks: list[str] = []
     pending: list[str] = []
 
@@ -361,21 +438,35 @@ def adapt(carve_html: str) -> str:
         before = out[position : match.start()]
         pending.append(before)
         position = match.end()
+        containers.feed(before)
         if match.group("section"):
-            section_ids.append(_attrs(match.group("section")).get("id", ""))
-        elif match.group("section_end"):
-            if section_ids:
-                section_ids.pop()
-        elif match.group("level"):
-            attrs = _attrs(match.group("attrs"))
-            add_markdown(
-                _markdown_heading(
-                    int(match.group("level")),
-                    match.group("text"),
-                    _heading_id(section_ids, attrs),
-                    attrs.get("class", ""),
-                )
+            attrs = _attrs(match.group("section"))
+            dropped.append(
+                not containers and set(attrs) == {"id"} and bool(_HEADING_NEXT.match(out, position))
             )
+            if dropped[-1]:
+                heading_id = attrs["id"]
+            else:
+                containers.feed(match.group(0))
+                pending.append(match.group(0))
+        elif match.group("section_end"):
+            if not dropped or not dropped.pop():
+                containers.feed(match.group(0))
+                pending.append(match.group(0))
+        elif match.group("level"):
+            if containers:
+                pending.append(match.group(0))
+                continue
+            attrs = _attrs(match.group("attrs"))
+            if heading_id:
+                attrs = {"id": heading_id, **attrs}
+                heading_id = ""
+            level, text = match.group("level", "text")
+            heading = _markdown_heading(int(level), text, attrs)
+            if heading is None:
+                pending.append(f"<h{level}{_attr_text(attrs)}>{text}</h{level}>")
+            else:
+                add_markdown(heading)
         else:
             body = match.group("body")
             figure = _figure_attrs(before)
