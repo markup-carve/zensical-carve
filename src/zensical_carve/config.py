@@ -322,6 +322,12 @@ def _value(name: str, raw: Any, source: Path) -> Any:
             raise ConfigError(
                 f"{source}: prerender-command must map a language to a command line"
             )
+        for language, command in raw.items():
+            if not command.strip():
+                raise ConfigError(
+                    f"{source}: prerender-command.{language} is empty; give it a"
+                    " command line, or remove the key to render with Kroki"
+                )
         return dict(raw)
 
     raise AssertionError(name)  # pragma: no cover
