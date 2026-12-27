@@ -193,7 +193,7 @@ render alike.
 | --- | --- |
 | `zensical-carve prepare` | render every `.crv` under `docs/` to a sibling `.md` |
 | `zensical-carve build` | `prepare`, then run `zensical build`; extra arguments pass through |
-| `zensical-carve clean` | delete the generated pages, and only those, also when their `.crv` is gone |
+| `zensical-carve clean` | delete the generated pages that `prepare` can write again |
 | `zensical-carve lint` | report lint findings on every `.crv` page; exit 1 when there are any |
 
 Options: `--docs-dir` (default `docs`), `--config FILE`, `--extension NAME`
@@ -269,9 +269,9 @@ reported as `include-no-resolver`.
 A generated page carries `zensical_carve: generated` in its front matter, the
 `.crv` it came from in `zensical_carve_source` and a checksum of itself in
 `zensical_carve_digest`. `clean` deletes a page only while it still matches that
-checksum. A generated page you edited, copied or moved stays and is named, and so
-is one from release 0.2.3 or earlier, which has no checksum; run `prepare` first
-to have those cleaned.
+checksum and its `.crv` is beside it. A generated page you edited or renamed, and
+one whose `.crv` is gone, stays and is named. So is a page from release 0.2.3 or
+earlier, which has no checksum; run `prepare` first to have those cleaned.
 
 `prepare` writes a generated page again, edits included. A page without these
 keys, or an edited one under another name than its recorded source, counts as

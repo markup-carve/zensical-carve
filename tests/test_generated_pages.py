@@ -46,12 +46,13 @@ def test_a_handwritten_page_is_neither_replaced_nor_deleted(tmp_path, page):
     assert (docs / "a.md").read_text(encoding="utf-8") == page
 
 
-def test_clean_removes_the_page_of_a_renamed_source(tmp_path):
+def test_clean_keeps_and_names_the_page_of_a_renamed_source(tmp_path, capsys):
     docs = _tree(tmp_path, a_crv="# Hi\n", hand_md="# Hand written\n")
     convert_tree(docs)
     (docs / "a.crv").rename(docs / "b.crv")
 
-    assert clean_tree(docs) == [docs / "a.md"]
+    assert clean_tree(docs) == []
+    assert f"{docs / 'a.md'} was changed, has lost its source" in capsys.readouterr().err
     assert (docs / "hand.md").exists()
 
 
@@ -61,7 +62,7 @@ def test_a_page_without_a_checksum_is_written_again_before_it_is_cleaned(tmp_pat
     docs = _tree(tmp_path, a_crv="# Hi\n", a_md=page)
 
     assert clean_tree(docs) == []
-    assert f"{docs / 'a.md'} was changed, moved or written by an earlier release" in capsys.readouterr().err
+    assert f"{docs / 'a.md'} was changed, has lost its source or comes from an earlier release" in capsys.readouterr().err
     assert convert_tree(docs).written == [docs / "a.md"]
     assert clean_tree(docs) == [docs / "a.md"]
 
@@ -113,11 +114,11 @@ def test_clean_keeps_a_copy_beside_another_source(tmp_path):
     assert clean_tree(docs) == [docs / "a.md"]
 
 
-def test_clean_finds_an_orphan_under_another_spelling_of_the_folder(tmp_path, monkeypatch):
+def test_clean_finds_a_page_under_another_spelling_of_the_folder(tmp_path, monkeypatch):
     docs = _tree(tmp_path, a_crv="# Hi\n")
     monkeypatch.chdir(tmp_path)
     convert_tree(docs.relative_to(tmp_path))
-    (docs / "a.crv").rename(docs / "b.crv")
+    monkeypatch.chdir(docs)
 
     assert clean_tree(docs) == [docs / "a.md"]
 

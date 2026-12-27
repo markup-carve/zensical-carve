@@ -73,8 +73,8 @@ one hop back to the source, and this key is it.
 DIGEST_KEY = "zensical_carve_digest"
 """The SHA-256 of the page without this line.
 
-``clean`` deletes a page only while it still matches, so nothing written into a
-generated page by hand is lost.
+``clean`` deletes a page only while it still matches and its source is there, so
+nothing written into a generated page by hand is lost.
 """
 
 
@@ -325,10 +325,15 @@ def _is_generated(path: Path) -> bool:
     name of its recorded source, so an edited copy under a new name is safe.
     """
     record = _record(path)
-    if record is None:
-        return False
-    named = record.source is None or Path(record.source).name == path.with_suffix(".crv").name
-    return record.intact or named
+    return record is not None and (record.intact or record.source is None or _is_named(record, path))
+
+
+def _is_named(record: _Record, path: Path) -> bool:
+    """Whether the recorded source has the name of ``path``.
+
+    Only the name: the folder is written the way the run spelled it.
+    """
+    return record.source is not None and Path(record.source).stem == path.stem
 
 
 def _sources(docs_dir: Path) -> Iterable[Path]:
@@ -502,23 +507,23 @@ def lint_tree(
 def clean_tree(docs_dir: Path) -> list[Path]:
     """Delete the generated pages, and only those.
 
-    The walk goes over the pages rather than the sources, so a page whose
-    source was renamed or deleted goes too. A page that changed since it was
-    written, or that was copied to another place, stays and is named.
+    A page goes only while ``prepare`` would write it again as it is: it has not
+    changed, and its source stands beside it. Every other page with a record
+    stays and is named.
     """
+    sources = {source.with_suffix(".md") for source in _sources(docs_dir)}
     removed: list[Path] = []
     for target in sorted(docs_dir.rglob("*.md")):
         record = _record(target)
         if record is None:
             continue
-        here = os.path.abspath(target.with_suffix(".crv"))
-        if record.intact and os.path.abspath(str(record.source)) == here:
+        if record.intact and target in sources and _is_named(record, target):
             target.unlink()
             removed.append(target)
         else:
             print(
-                f"zensical-carve: {target} was changed, moved or written by an earlier release"
-                " - keeping it. Delete it by hand if you do not need it.",
+                f"zensical-carve: {target} was changed, has lost its source or comes from an"
+                " earlier release - keeping it. Delete it by hand if you do not need it.",
                 file=sys.stderr,
             )
     return removed
