@@ -20,9 +20,12 @@ a non-``.md`` file into the output verbatim, so a ``.crv`` page has to become a
 
 from __future__ import annotations
 
+import bisect
 import functools
-import os
+import html
+import re
 import sys
+from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 __all__ = ["__version__", "CarveError", "fence", "lint", "render"]
@@ -133,6 +136,7 @@ def render(
     warn: "Any | None" = None,
     allow_raw_html: bool = False,
     heading_shift: int = 0,
+    id_prefix: str = "",
 ) -> str:
     """Render Carve source to HTML through the Carve 0.2 engine.
 
@@ -156,6 +160,8 @@ def render(
         allow_raw_html: Emit `=html` blocks and spans verbatim. Carve 0.2
             escapes them by default.
         heading_shift: Move every heading down by this many levels, 0 to 5.
+        id_prefix: Put before every id and every link to one, for a document
+            that shares its page with another one.
 
     Returns:
         The rendered HTML.
@@ -183,6 +189,8 @@ def render(
         options["rawHtml"] = True
     if heading_shift:
         options["headingShift"] = heading_shift
+    if id_prefix:
+        options["idPrefix"] = id_prefix
 
     if include_root is None or source_path is None:
         try:
@@ -243,16 +251,16 @@ def lint(
     # The engine accepts `off` for a parse-channel code such as
     # include-not-found but still reports it, so drop it here.
     disabled = {rule for rule, state in (rules or {}).items() if state == "off"}
+    positions = {source_path: _Positions(source.encode("utf-8"))}
     findings = []
     for item in diagnostics:
         if item["code"] in disabled:
             continue
         origin = item.get("file")
-        text = source
-        if included and origin and origin != source_path:
-            with open(os.path.join(include_root, origin), encoding="utf-8") as handle:
-                text = handle.read()
-        line, column = _position(text, item.get("range", {}).get("startOffset", 0))
+        name = origin if included and origin else source_path
+        if name not in positions:
+            positions[name] = _Positions(Path(str(include_root), str(name)).read_bytes())
+        line, column = positions[name].at(item.get("range", {}).get("startOffset", 0))
         finding = {"line": line, "column": column, "rule": item["code"], "message": item["message"]}
         if origin:
             finding["file"] = origin
@@ -260,10 +268,22 @@ def lint(
     return findings
 
 
-def _position(text: str, offset: int) -> tuple[int, int]:
-    """A 1-based line and character column for a UTF-8 byte offset in ``text``."""
-    before = text.encode("utf-8")[: max(offset, 0)].decode("utf-8", errors="ignore")
-    return before.count("\n") + 1, len(before) - (before.rfind("\n") + 1) + 1
+class _Positions:
+    """1-based lines and character columns for the UTF-8 byte offsets of one file."""
+
+    def __init__(self, data: bytes) -> None:
+        self._data = data
+        self._lines = [0, *(match.end() for match in re.finditer(b"\n", data))]
+        self._continuations = [match.start() for match in re.finditer(rb"[\x80-\xbf]", data)]
+
+    def at(self, offset: int) -> tuple[int, int]:
+        offset = min(max(offset, 0), len(self._data))
+        line = bisect.bisect_right(self._lines, offset)
+        start = self._lines[line - 1]
+        continued = bisect.bisect_left(self._continuations, offset) - bisect.bisect_left(
+            self._continuations, start
+        )
+        return line, offset - start - continued + 1
 
 
 def _report_shift(result: Mapping[str, Any], warn: Any) -> None:
@@ -323,11 +343,23 @@ def fence(
     file of its own for a relative path to resolve against. The one thing that
     must not happen is applying them silently under some other identity, so the
     block keeps its directive literal and the build says once that it did.
+
+    A block Carve refuses is shown as its source, with a message: superfences
+    swallows an exception and reads the block as Markdown instead.
     """
+    try:
+        return _render_fence(source, md)
+    except CarveError as error:
+        print(f"zensical-carve: a carve fence is shown as source: {error}", file=sys.stderr)
+        return f'<pre class="carve"><code>{html.escape(source)}</code></pre>'
+
+
+def _render_fence(source: str, md: Any) -> str:
     settings, symbol_map, prerender_options = _runtime()
     if settings.includes:
         _note_fence_includes()
-    html = render(
+    render_with = functools.partial(
+        render,
         source,
         extensions=settings.extensions,
         extension_options=settings.extension_options,
@@ -335,18 +367,61 @@ def fence(
         allow_raw_html=settings.allow_raw_html,
         heading_shift=settings.heading_shift,
     )
+    markup = render_with()
+    page = _PageIds.of(md)
+    if page is not None and (prefix := page.claim(markup)):
+        markup = render_with(id_prefix=prefix)
     if prerender_options is not None:
         from . import prerender
 
-        html = prerender.apply(
-            html,
+        markup = prerender.apply(
+            markup,
             languages=prerender_options.languages,
             url=prerender_options.url,
             commands=prerender_options.commands,
             cache=prerender_options.cache,
             timeout=prerender_options.timeout,
         )
-    return html
+    return markup
+
+
+class _PageIds:
+    """The ids the Carve blocks of one page have used so far.
+
+    Each block is a document of its own, so its footnotes start at `fn1` again.
+    Registered with the page's Markdown instance, which resets it between pages.
+    """
+
+    _ID = re.compile(r'<[a-zA-Z][^>]*?\sid="([^"]*)"')
+
+    def __init__(self) -> None:
+        self.reset()
+
+    def reset(self) -> None:
+        self._blocks = 0
+        self._used: set[str] = set()
+
+    @classmethod
+    def of(cls, md: Any) -> _PageIds | None:
+        if md is None:
+            return None
+        for extension in md.registeredExtensions:
+            if isinstance(extension, cls):
+                return extension
+        ids = cls()
+        md.registerExtension(ids)
+        return ids
+
+    def claim(self, markup: str) -> str:
+        """The prefix a block needs because one of its ids is taken, or ``""``.
+
+        Only then, so an id that is unique on the page keeps its name.
+        """
+        self._blocks += 1
+        ids = set(self._ID.findall(markup))
+        prefix = "" if ids.isdisjoint(self._used) else f"carve-{self._blocks}-"
+        self._used.update(prefix + ident for ident in ids)
+        return prefix
 
 
 @functools.lru_cache(maxsize=1)

@@ -1,0 +1,109 @@
+"""The carve fence inside a Markdown page, through superfences."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+import zensical_carve
+
+markdown = pytest.importorskip("markdown")
+ROOT = Path(__file__).parent.parent
+
+
+def _markdown():
+    return markdown.Markdown(
+        extensions=["pymdownx.superfences"],
+        extension_configs={
+            "pymdownx.superfences": {
+                "custom_fences": [{"name": "carve", "class": "carve", "format": zensical_carve.fence}]
+            }
+        },
+    )
+
+
+@pytest.fixture(autouse=True)
+def _site(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    zensical_carve._runtime.cache_clear()
+    yield
+    zensical_carve._runtime.cache_clear()
+
+
+def _ids(html: str) -> list[str]:
+    return re.findall(r'\sid="([^"]*)"', html)
+
+
+TWO_NOTES = """\
+```carve
+A[^a]
+
+[^a]: first
+```
+
+```carve
+# Setup
+
+B[^b] [setup](#Setup)
+
+[^b]: second
+```
+
+```carve
+# Other
+```
+"""
+
+
+def test_every_footnote_on_the_page_has_its_own_target():
+    out = _markdown().convert(TWO_NOTES)
+
+    ids = _ids(out)
+    assert len(ids) == len(set(ids))
+    assert ids[:2] == ["fnref1", "fn1"]
+    links = re.findall(r'href="#([^"]*)"', out)
+    assert set(links) <= set(ids)
+    assert "carve-2-fn1" in links and "carve-2-Setup" in links
+    # An id that is unique on the page keeps its name.
+    assert "Other" in ids
+
+
+def test_the_ids_start_over_on_the_next_page():
+    md = _markdown()
+    first = md.convert(TWO_NOTES)
+    md.reset()
+
+    assert md.convert(TWO_NOTES) == first
+
+
+@pytest.mark.parametrize(
+    "table, reason",
+    [('extensions = ["bogus"]', "bogus"), ("nonsense = 1", "unknown key 'nonsense'")],
+)
+def test_a_block_carve_refuses_is_shown_as_source_and_reported(tmp_path, capsys, table, reason):
+    (tmp_path / "zensical.toml").write_text(f"[tool.zensical-carve]\n{table}\n", encoding="utf-8")
+
+    out = _markdown().convert("```carve\n# Hello <b>\n```\n")
+
+    assert out == '<pre class="carve"><code># Hello &lt;b&gt;</code></pre>'
+    err = capsys.readouterr().err
+    assert err.startswith("zensical-carve: a carve fence is shown as source: ")
+    assert reason in err
+
+
+@pytest.mark.parametrize("page", ["docs/guide.md", "docs/reference.md"])
+def test_the_documented_registration_activates_the_fence(tmp_path, page):
+    zensical_config = pytest.importorskip("zensical.config")
+    text = (ROOT / page).read_text(encoding="utf-8")
+    example = next(
+        block for block in re.findall(r"```toml\n(.*?)```", text, re.DOTALL) if "custom_fences" in block
+    )
+    (tmp_path / "docs").mkdir()
+    config = tmp_path / "zensical.toml"
+    config.write_text('[project]\nsite_name = "Test"\n' + example, encoding="utf-8")
+
+    options = zensical_config.parse_config(str(config))["mdx_configs"]["pymdownx.superfences"]
+
+    assert zensical_carve.fence in [entry["format"] for entry in options["custom_fences"]]

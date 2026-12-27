@@ -382,15 +382,15 @@ def convert_tree(
         try:
             source = source_path.read_text(encoding="utf-8")
             if lint_pages:
-                # The render below already warns about an include it could
-                # not expand, so the linter's line for it is not printed. It
-                # still counts for strict mode.
+                # With includes on, the render below already warns about one
+                # it could not expand, so the linter's line for it is not
+                # printed. It still counts for strict mode.
                 shown, skipped = _findings(
                     source_path,
                     source,
                     extensions,
                     include_root,
-                    include_rules=False,
+                    include_rules=include_root is None,
                     caption_hints=caption_hints,
                     lint_rules=lint_rules,
                 )
