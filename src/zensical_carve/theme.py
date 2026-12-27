@@ -78,7 +78,7 @@ _INLINE = re.compile(
 )
 #: The same for text, where Markdown also has closing hashes, mentions and symbols.
 _TEXT = re.compile(
-    _INLINE.pattern + r"|[#@]|=(?=/=)|\+(?=/-)|\((?=(?:c|r|tm)\))|(?<=\d)/(?=\d)|(?<=\bc)/(?=o\b)"
+    r"&#(?:x[0-9a-f]+|[0-9]+);|" + _INLINE.pattern + r"|[#@]|=(?=/=)|\+(?=/-)|\((?=(?:c|r|tm)\))|(?<=\d)/(?=\d)|(?<=\bc)/(?=o\b)"
     r"|(?<=\d)(?:st|nd|rd|th)\b",
     re.IGNORECASE,
 )
@@ -142,6 +142,8 @@ class _Containers:
 
 
 def _references(match: re.Match[str]) -> str:
+    if match.group(0).startswith("&#"):
+        return match.group(0)
     return "".join(f"&#{ord(character)};" for character in match.group(0))
 
 
@@ -165,7 +167,11 @@ def _markdown_heading(level: int, text: str, attrs: dict[str, str]) -> str | Non
     text = " ".join(_PERMALINK.sub("", text).split())
     names = [f"#{attrs['id']}"] if attrs.get("id") else []
     names += [f".{name}" for name in attrs.get("class", "").split()]
-    if not text or any(_INLINE.search(name) or not _ATTR_NAME.fullmatch(name) for name in names):
+    if not text or not all(map(_ATTR_NAME.fullmatch, names)):
+        return None
+    # One underscore at the edge of a name is harmless, two would make emphasis.
+    read = [match.group(0) for match in _INLINE.finditer(" ".join(names))]
+    if read and (len(read) > 1 or read[0].strip("_")):
         return None
     if any("\n" in value for value in attrs.values()):
         return None
@@ -426,6 +432,7 @@ def adapt(carve_html: str) -> str:
     pattern = re.compile(
         "|".join(
             (
+                r"(?P<opaque><!--.*?-->|<(?P<opaque_tag>script|style)\b.*?</(?P=opaque_tag)\s*>)",
                 r"(?P<section><section\b[^>]*>)",
                 r"(?P<section_end></section>)",
                 _HEADING.pattern,
@@ -439,7 +446,9 @@ def adapt(carve_html: str) -> str:
         pending.append(before)
         position = match.end()
         containers.feed(before)
-        if match.group("section"):
+        if match.group("opaque"):
+            pending.append(match.group(0))
+        elif match.group("section"):
             attrs = _attrs(match.group("section"))
             dropped.append(
                 not containers and set(attrs) == {"id"} and bool(_HEADING_NEXT.match(out, position))

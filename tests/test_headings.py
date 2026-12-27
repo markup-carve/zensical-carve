@@ -120,3 +120,24 @@ def test_a_heading_shifted_past_level_six_keeps_its_anchor(host):
     assert '<section id="deep">' in out
     assert 'href="#deep"' in out
     assert _headings(out) == [("2", "Next")]
+
+
+@pytest.mark.parametrize("ident", ["_start", "end_", "__x", "a_b"])
+def test_an_id_with_one_edge_underscore_stays_in_the_contents(host, ident):
+    out = host(f"{{#{ident}}}\n# Title\n")
+
+    assert f'<h1 id="{ident}">Title' in out
+    assert "headerlink" in out
+
+
+def test_a_character_reference_in_a_heading_is_not_escaped_again(host):
+    out = host("## Hello :star:, &#9733; literal\n", symbols={"star": "&#9733;"})
+
+    assert _headings(out) == [("2", "Hello ★, &#9733; literal")]
+
+
+def test_a_section_in_a_comment_does_not_swallow_the_headings(host):
+    out = host("```=html\n<!-- <section> <h2>x</h2> -->\n```\n\n# After\n", allow_raw_html=True)
+
+    assert "headerlink" in out
+    assert "<!-- <section> <h2>x</h2> -->" in out
