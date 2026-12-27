@@ -1069,8 +1069,9 @@ def test_the_picture_keeps_the_attributes_of_its_block():
     )
 
 
-def test_a_json_diagram_ends_at_its_own_script():
-    block = '<div class="vega-lite"><script type="application/json">{}</script>'
+@pytest.mark.parametrize("end", ["</script>", "</SCRIPT >"])
+def test_a_json_diagram_ends_at_its_own_script(end):
+    block = f'<div class="vega-lite"><script type="application/json">{{"title":"</scripture>"}}{end}'
     markup = f"{block}<p>caption</p></div>\n<p>text</p>\n{block}</div>\n"
     seen = []
 

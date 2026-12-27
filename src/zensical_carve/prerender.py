@@ -80,10 +80,8 @@ read differently.
 """
 
 #: How the engine writes a language whose client library reads JSON.
-_JSON_SCRIPT = re.compile(
-    r'\s*<script type="application/json">(?P<payload>(?:(?!</script).)*)</script>\s*</div>',
-    re.DOTALL,
-)
+_JSON_SCRIPT = re.compile(r'\s*<script type="application/json">')
+_SCRIPT_END = re.compile(r"</script(?=[\s/>])[^>]*>(?P<close>\s*</div>)?", re.IGNORECASE)
 _JSON_LANGUAGES = frozenset({"vega-lite", "chart"})
 
 _XML_PROLOG = re.compile(r"<\?xml[^>]*\?>\s*|<!DOCTYPE[^>]*>\s*", re.IGNORECASE)
@@ -171,14 +169,15 @@ class _Finder(HTMLParser):
         start = self._offset()
         if tag == "div":
             script = _JSON_SCRIPT.match(self._markup, start + len(self.get_starttag_text() or ""))
+            end = _SCRIPT_END.search(self._markup, script.end()) if script else None
             # The engine's own class comes first; the author may add the other name.
             classes = (dict(attrs).get("class") or "").split()
             named = next((name for name in classes if name in _JSON_LANGUAGES), None)
-            if script and named:
+            if script and end and end["close"] and named:
                 if named not in self._wanted:
                     return None
-                source = script.group("payload").replace("<\\/", "</")
-                return _Block(tag, named, attrs, start, script.end(), source)
+                source = self._markup[script.end() : end.start()].replace("<\\/", "</")
+                return _Block(tag, named, attrs, start, end.end(), source)
         return _Block(tag, language, attrs, start, start, None)
 
     def handle_endtag(self, tag: str) -> None:
