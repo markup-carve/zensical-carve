@@ -81,8 +81,10 @@ read differently.
 
 #: How the engine writes a language whose client library reads JSON.
 _JSON_SCRIPT = re.compile(
-    r'\s*<script type="application/json">(?P<payload>.*?)</script>\s*</div>', re.DOTALL
+    r'\s*<script type="application/json">(?P<payload>(?:(?!</script).)*)</script>\s*</div>',
+    re.DOTALL,
 )
+_JSON_LANGUAGES = frozenset({"vega-lite", "chart"})
 
 _XML_PROLOG = re.compile(r"<\?xml[^>]*\?>\s*|<!DOCTYPE[^>]*>\s*", re.IGNORECASE)
 
@@ -151,7 +153,9 @@ class _Finder(HTMLParser):
         language = self._language(attrs)
         if tag != "pre":
             if language is not None and not self._open:
-                self.blocks.append(self._other_block(tag, language, attrs))
+                block = self._other_block(tag, language, attrs)
+                if block is not None:
+                    self.blocks.append(block)
             return
         if language is None or self._open:
             # An unlabelled `pre`, or one nested in a block already claimed.
@@ -163,13 +167,18 @@ class _Finder(HTMLParser):
 
     def _other_block(
         self, tag: str, language: str, attrs: list[tuple[str, str | None]]
-    ) -> _Block:
+    ) -> _Block | None:
         start = self._offset()
         if tag == "div":
             script = _JSON_SCRIPT.match(self._markup, start + len(self.get_starttag_text() or ""))
-            if script:
+            # The engine's own class comes first; the author may add the other name.
+            classes = (dict(attrs).get("class") or "").split()
+            named = next((name for name in classes if name in _JSON_LANGUAGES), None)
+            if script and named:
+                if named not in self._wanted:
+                    return None
                 source = script.group("payload").replace("<\\/", "</")
-                return _Block(tag, language, attrs, start, script.end(), source)
+                return _Block(tag, named, attrs, start, script.end(), source)
         return _Block(tag, language, attrs, start, start, None)
 
     def handle_endtag(self, tag: str) -> None:

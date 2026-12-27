@@ -1069,6 +1069,39 @@ def test_the_picture_keeps_the_attributes_of_its_block():
     )
 
 
+def test_a_json_diagram_ends_at_its_own_script():
+    block = '<div class="vega-lite"><script type="application/json">{}</script>'
+    markup = f"{block}<p>caption</p></div>\n<p>text</p>\n{block}</div>\n"
+    seen = []
+
+    out = prerender.apply(
+        markup, languages=("vega-lite",), commands={"vega-lite": ECHO_SVG}, warn=seen.append
+    )
+
+    assert out.startswith(f"{block}<p>caption</p></div>\n<p>text</p>\n<div class=\"carve-diagram")
+    assert len(seen) == 1
+
+
+def test_a_json_script_under_another_language_is_an_unknown_shape():
+    markup = '<div class="graphviz"><script type="application/json">{}</script></div>'
+    seen = []
+
+    assert prerender.apply(markup, languages=("graphviz",), commands={}, warn=seen.append) == markup
+    assert len(seen) == 1
+
+
+@pytest.mark.parametrize("language,other", [("vega-lite", "chart"), ("chart", "vega-lite")])
+def test_an_added_class_does_not_change_the_language_of_a_json_diagram(language, other):
+    source = f"{{.{other}}}\n```{language}\n{{}}\n```\n"
+    markup = render(source, extensions=[f"fenced-render-{language}"])
+    commands = {other: "false", language: ECHO_SVG}
+
+    assert prerender.apply(markup, languages=(other,), commands=commands) == markup
+    assert f"carve-diagram-{language}" in prerender.apply(
+        markup, languages=(other, language), commands=commands
+    )
+
+
 @pytest.mark.parametrize("command", ["", "  "])
 def test_an_empty_command_never_falls_back_to_the_public_service(tmp_path, monkeypatch, command):
     path = _write(
@@ -1098,6 +1131,7 @@ def test_a_malformed_url_leaves_the_block_and_names_the_url(tmp_path, monkeypatc
     docs.mkdir()
     (docs / "page.crv").write_text("```mermaid\na\n```\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("no_proxy", "*")  # a proxy would be asked for the malformed host
 
     assert main(["prepare", "--extension", "fenced-render", "--prerender", "mermaid", "--prerender-url", url]) == 0
 
