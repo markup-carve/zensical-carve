@@ -512,6 +512,16 @@ def test_symbol_map_renders_a_shortcode():
     assert render("Hi :smile:\n", symbols=symbol_map).count("😄") == 1
 
 
+@pytest.mark.parametrize("mode", ["unicode", "twemoji"])
+def test_an_emoji_alias_renders_like_its_name(mode):
+    symbol_map = symbols.emoji_map(mode)
+    if not symbol_map:  # pragma: no cover
+        pytest.skip("zensical is not installed, so there is no emoji index")
+
+    assert symbol_map["satisfied"].replace("satisfied", "laughing") == symbol_map["laughing"]
+    assert "📧" in render("Hi :email:\n", symbols=symbol_map)
+
+
 def test_twemoji_mode_emits_the_element_zensical_emits():
     symbol_map = symbols.emoji_map("twemoji")
     if not symbol_map:  # pragma: no cover

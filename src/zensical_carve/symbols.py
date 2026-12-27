@@ -44,7 +44,7 @@ def _cdn() -> str:
 
 @functools.lru_cache(maxsize=1)
 def _index() -> Mapping[str, Any]:
-    """Zensical's emoji database, or an empty map when Zensical is absent.
+    """Zensical's emoji by name and alias, or an empty map when Zensical is absent.
 
     The package is an optional dependency here: rendering a Carve document does
     not need Zensical, and a project that only uses the fence may not have the
@@ -55,9 +55,12 @@ def _index() -> Mapping[str, Any]:
     except ImportError:
         return {}
     try:
-        return twemoji({}, {}).get("emoji", {})
+        index = twemoji({}, {})
     except Exception:  # pragma: no cover - a database that will not load
         return {}
+    emoji = index.get("emoji", {})
+    aliases = index.get("aliases", {})
+    return {**{alias: emoji[name] for alias, name in aliases.items() if name in emoji}, **emoji}
 
 
 def _character(unicode_points: str) -> str:
