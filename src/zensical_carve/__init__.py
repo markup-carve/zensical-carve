@@ -399,9 +399,11 @@ class _PageIds:
     _ID = re.compile(r'<[a-zA-Z][^>]*?\sid="([^"]*)"')
     _NAME = re.compile(r'<a\b[^>]*?\sname="([^"]*)"')
     _NUMBER = re.compile(r"carve-(\d+)-")
-    #: Names written by hand on the page: in HTML, or in an attribute list.
-    _WRITTEN = re.compile(r"""(?:\b(?:id|name)\s*=\s*["']?|\{[^{}\n]*#)carve-(\d+)-""", re.IGNORECASE)
-    _HEADING = re.compile(r"^[ >\t]*#+[ \t]*(\S.*)", re.MULTILINE)
+    #: Whatever can give the page such a name: an attribute, or a heading that says
+    #: "Carve 2". Reserving too many is harmless. A link to the name does not count.
+    _WRITTEN = re.compile(
+        r"""(?<![(<"'\w/]#)(?<!\]: #)(?<![a-z0-9])carve[^a-z0-9\n]*(\d+)""", re.IGNORECASE
+    )
     _LINK = re.compile(r'(?<=\shref="#)[^"]*')
 
     def __init__(self) -> None:
@@ -438,8 +440,6 @@ class _PageIds:
         if self._scanned is not page:
             self._scanned = page
             self._numbers.update(self._WRITTEN.findall("\n".join(page)))
-            for heading in self._HEADING.findall("\n".join(page)):
-                self._reserve([re.sub(r"[\W_]+", "-", heading.lower())])
         self._reserve([*ids, *self._NAME.findall(markup)])
         numbers = map(str, itertools.count(self._blocks))
         return f"carve-{next(n for n in numbers if n not in self._numbers)}-"

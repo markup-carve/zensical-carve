@@ -120,6 +120,9 @@ def test_a_link_is_not_moved_to_a_target_that_does_not_exist(tmp_path):
         ("", "", "\n<a name='carve-2-Setup'>x</a>\n"),
         ("", "", "\n# Later {#carve-2-Setup}\n"),
         ("", "", "\n## Carve 2 Setup\n"),
+        ("", "", "\n#Carve 2 Setup\n"),
+        ("", "", "\n## **Carve** _2_ Setup\n"),
+        ("", "", "\nCarve 2 Setup\n-------------\n"),
     ],
 )
 def test_a_generated_name_skips_the_ones_on_the_page(tmp_path, before, inside, after):
@@ -133,6 +136,21 @@ def test_a_generated_name_skips_the_ones_on_the_page(tmp_path, before, inside, a
     assert '<a href="#Intro">back</a>' in out
     assert '<a href="#carve-3-Setup">here</a>' in out
     assert 'id="carve-3-Setup"' in out
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "[x](#carve-2-Setup)",
+        "[x][r]\n\n[r]: #carve-2-Setup",
+        '<a href="#carve-2-Setup">x</a>',
+        "[x](a.md#carve-2-Setup)",
+    ],
+)
+def test_a_link_to_a_generated_name_does_not_change_it(link):
+    out = _markdown().convert(f"{link}\n\n```carve\n# Setup\n```\n\n```carve\n# Setup\n```\n")
+
+    assert 'id="carve-2-Setup"' in out
 
 
 def test_a_prefix_that_is_taken_is_not_used():
