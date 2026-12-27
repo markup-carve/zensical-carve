@@ -450,7 +450,8 @@ prerender = ["graphviz", "d2"]
 ```
 
 `<pre class="graphviz">` becomes `<div class="carve-diagram carve-diagram-graphviz">`
-with the SVG inside it. Nothing else on the page changes, and a language you do
+with the SVG inside it, and the id, the other classes and the accessible label
+of the block stay on it. Nothing else on the page changes, and a language you do
 not list is left for the browser exactly as before.
 
 Two backends. By default the source is POSTed to [Kroki][kroki], which speaks
@@ -466,7 +467,7 @@ graphviz = "dot -Tsvg {input}"
 
 `{input}` is the diagram source in a temporary file, `{output}` is where the
 picture should go; a command without `{output}` is read from its standard
-output. A command beats Kroki for that language.
+output. A command beats Kroki for that language, and an empty one is an error.
 
 Rendered pictures are cached under `.zensical-carve/diagrams`, keyed by the
 source and the backend, so a second build draws nothing again. Add that

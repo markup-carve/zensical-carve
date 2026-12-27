@@ -990,7 +990,7 @@ def test_a_diagram_from_the_installed_engine_becomes_a_picture(tmp_path):
         cache=tmp_path,
     )
 
-    assert '<div class="carve-diagram carve-diagram-graphviz">' in out, (
+    assert '<div class="carve-diagram carve-diagram-graphviz" role="img"' in out, (
         f"nothing was prerendered in the engine's own output: {html!r}"
     )
     assert "<pre" not in out
@@ -1018,7 +1018,7 @@ def test_extra_attributes_on_the_block_do_not_hide_it(tmp_path):
         cache=tmp_path,
     )
 
-    assert '<div class="carve-diagram carve-diagram-mermaid">' in out
+    assert '<div class="carve-diagram carve-diagram-mermaid theme" role="img" data-x="&gt;"' in out
     assert "<pre" not in out
 
 
@@ -1037,3 +1037,69 @@ def test_a_diagram_on_an_unexpected_tag_is_reported_not_silent(tmp_path):
 
     assert out == html
     assert warnings and "<figure" in warnings[0] and "<pre> was expected" in warnings[0]
+
+
+@pytest.mark.parametrize("language", ["vega-lite", "chart"])
+def test_a_diagram_the_engine_writes_as_json_becomes_a_picture(tmp_path, language):
+    source = '{"mark": "</script>",\n\n "x": "a & b"}'
+    html = _engine_diagram_html(language, source)
+    seen = tmp_path / "seen"
+    command = (
+        f"{sys.executable} -c \"import sys,shutil; shutil.copy(sys.argv[1], sys.argv[2]);"
+        f" sys.stdout.write({SVG!r})\" {{input}} {seen}"
+    )
+
+    out = prerender.apply(html, languages=(language,), commands={language: command})
+
+    assert seen.read_text(encoding="utf-8") == source
+    assert out.startswith(f'<div class="carve-diagram carve-diagram-{language}" role="img"')
+    assert out.rstrip().endswith("</svg></div>")
+    assert "<script" not in out
+
+
+def test_the_picture_keeps_the_attributes_of_its_block():
+    source = '{#fig .wide aria-label="A \\"b\\" & c"}\n```graphviz\ndigraph{a->b}\n```\n'
+    html = render(source, extensions=["carve.fencedRender.graphviz"])
+
+    out = prerender.apply(html, languages=("graphviz",), commands={"graphviz": ECHO_SVG})
+
+    assert out.startswith(
+        '<div class="carve-diagram carve-diagram-graphviz wide" id="fig"'
+        ' aria-label="A &quot;b&quot; &amp; c" role="img"><svg'
+    )
+
+
+@pytest.mark.parametrize("command", ["", "  "])
+def test_an_empty_command_never_falls_back_to_the_public_service(tmp_path, monkeypatch, command):
+    path = _write(
+        tmp_path / "zensical.toml",
+        f"""
+        [tool.zensical-carve]
+        prerender = ["graphviz"]
+        prerender-command.graphviz = "{command}"
+        """,
+    )
+    with pytest.raises(config.ConfigError, match="prerender-command.graphviz is empty"):
+        config.load(path)
+
+    monkeypatch.setattr(prerender, "_kroki", lambda *args: pytest.fail("the source left the machine"))
+    warnings = []
+    html = _diagram_html("graphviz")
+    out = prerender.apply(
+        html, languages=("graphviz",), commands={"graphviz": command}, warn=warnings.append
+    )
+    assert out == html
+    assert warnings == ["graphviz: the command is empty"]
+
+
+@pytest.mark.parametrize("url", ["localhost", "http://[x", "http://localhost:port"])
+def test_a_malformed_url_leaves_the_block_and_names_the_url(tmp_path, monkeypatch, capsys, url):
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "page.crv").write_text("```mermaid\na\n```\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    assert main(["prepare", "--extension", "fenced-render", "--prerender", "mermaid", "--prerender-url", url]) == 0
+
+    assert '<pre class="mermaid"' in (docs / "page.md").read_text(encoding="utf-8")
+    assert f"docs/page.crv: could not prerender mermaid: {url}: " in capsys.readouterr().err
