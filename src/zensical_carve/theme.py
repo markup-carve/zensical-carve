@@ -24,8 +24,14 @@ converting the whole page would trade one set of flaws for a worse set.
 
 from __future__ import annotations
 
+import functools
 import html
 import re
+
+from pygments.lexers import get_lexer_by_name
+from pygments.util import ClassNotFound
+
+from .prerender import KROKI_LANGUAGES
 
 __all__ = ["adapt"]
 
@@ -40,10 +46,18 @@ _CODE = re.compile(
     r"<code(?P<code_attrs>[^>]*)>(?P<body>.*?)</code></pre>[ \t]*",
     re.DOTALL,
 )
-_ATTR = re.compile(r"""(?P<name>[-\w]+)\s*=\s*"(?P<value>[^"]*)\"""")
+_ATTR = re.compile(r"""(?P<name>[-\w:.]+)\s*=\s*"(?P<value>[^"]*)\"""")
 _TASK_ITEM = re.compile(r'<li(?P<attrs>[^>]*)>(?P<space>\s*)<input type="checkbox"')
 _INJECTED_MARKUP = re.compile(r"<[a-zA-Z/]")
 _FIGURE_OPEN = re.compile(r"<figure(?P<attrs>[^>]*)>\s*")
+#: Elements whose whitespace is content.
+_RAW_TEXT = re.compile(r"(<(?P<tag>pre|textarea)\b[^>]*>)(?P<body>.*?)(</(?P=tag)\s*>)", re.DOTALL)
+_BLANK_RUN = re.compile(r"\n{3,}")
+#: ``pre`` attributes that become options of the highlighted block.
+_CODE_OPTIONS = frozenset({"title", "class", "id", "data-line-start", "data-highlight"})
+_FENCE_LANGUAGE = re.compile(r"[\w#.+-]*")
+_FENCE_NAME = re.compile(r"[^\s={}\"'&<>]+")
+_BLANK_EDGE = re.compile(r"\A\n|^[ ]+$|\n\n\Z", re.MULTILINE)
 #: Carve's heading permalink; Zensical's ``toc.permalink`` adds its own.
 _PERMALINK = re.compile(r'\s*<a\b[^>]*\bclass="(?:[^"]*\s)?permalink(?:\s[^"]*)?"[^>]*>.*?</a>', re.DOTALL)
 
@@ -52,29 +66,25 @@ def _attrs(raw: str) -> dict[str, str]:
     return {m.group("name"): m.group("value") for m in _ATTR.finditer(raw)}
 
 
-def _is_diff(text: str, pre_attrs: dict[str, str], pre_start: int) -> bool:
+def _figure_attrs(before: str) -> dict[str, str]:
+    """The attributes of the ``<figure>`` that opens right before a code block."""
+    start = before.rfind("<figure")
+    figure = _FIGURE_OPEN.fullmatch(before, start) if start >= 0 else None
+    return _attrs(figure.group("attrs")) if figure else {}
+
+
+def _is_diff(pre_attrs: dict[str, str], figure: dict[str, str]) -> bool:
     """A `{.diff}` class on the `<pre>`, or on the `<figure>` a caption wraps it in."""
-    if "diff" in pre_attrs.get("class", "").split():
-        return True
-    figure_start = text.rfind("<figure", 0, pre_start)
-    if figure_start < 0:
-        return False
-    figure = _FIGURE_OPEN.fullmatch(text, figure_start, pre_start)
-    return bool(figure) and "diff" in _attrs(figure.group("attrs")).get("class", "").split()
+    return any("diff" in attrs.get("class", "").split() for attrs in (pre_attrs, figure))
 
 
-def _code_attrs(text: str, pre_attrs: dict[str, str], pre_start: int) -> dict[str, str]:
+def _code_attrs(pre_attrs: dict[str, str], figure: dict[str, str]) -> dict[str, str]:
     """Include options placed on the figure around a captioned block."""
-    figure_start = text.rfind("<figure", 0, pre_start)
-    figure = _FIGURE_OPEN.fullmatch(text, figure_start, pre_start) if figure_start >= 0 else None
-    if not figure:
-        return pre_attrs
-    outer = _attrs(figure.group("attrs"))
     merged = dict(pre_attrs)
     for key in ("data-line-start", "data-highlight"):
-        if key not in merged and key in outer:
-            merged[key] = outer[key]
-    if "line-numbers" in outer.get("class", "").split():
+        if key not in merged and key in figure:
+            merged[key] = figure[key]
+    if "line-numbers" in figure.get("class", "").split():
         merged["class"] = (merged.get("class", "") + " line-numbers").strip()
     return merged
 
@@ -97,6 +107,31 @@ def _markdown_heading(level: int, text: str, ident: str, classes: str) -> str:
     return f"\n\n{'#' * level} {text}{suffix}\n\n"
 
 
+def _attr_text(attrs: dict[str, str]) -> str:
+    """Attributes for a tag; the values are still escaped from the engine."""
+    return "".join(f' {name}="{value}"' for name, value in attrs.items())
+
+
+def _is_code(language: str) -> bool:
+    """Whether the block is code to highlight rather than input for a fence of the site.
+
+    A diagram such as ``mermaid`` is drawn by a custom fence, which sees the
+    block only while it is one.
+    """
+    if not language or not _FENCE_LANGUAGE.fullmatch(language):
+        return True
+    return language not in KROKI_LANGUAGES and _has_lexer(language)
+
+
+@functools.lru_cache(maxsize=256)
+def _has_lexer(language: str) -> bool:
+    try:
+        get_lexer_by_name(language)
+    except ClassNotFound:
+        return False
+    return True
+
+
 def _markdown_code(pre_attrs: dict[str, str], code_attrs: dict[str, str], body: str) -> str:
     """A fenced block, so the theme highlights it and offers a copy button."""
     language = ""
@@ -104,44 +139,112 @@ def _markdown_code(pre_attrs: dict[str, str], code_attrs: dict[str, str], body: 
         if name.startswith("language-"):
             language = name[len("language-") :]
             break
+    if language == "carve":
+        # A site that registers the `carve` fence would render the example.
+        language = "crv"
 
-    options = []
-    if title := pre_attrs.get("title"):
-        options.append(f'title="{title}"')
+    ident = html.unescape(pre_attrs.get("id", ""))
+    classes = html.unescape(pre_attrs.get("class", "")).split()
+    title = html.unescape(pre_attrs.get("title", ""))
+    others = {name: value for name, value in pre_attrs.items() if name not in _CODE_OPTIONS}
     start = pre_attrs.get("data-line-start", "1")
     if not re.fullmatch(r"[1-9][0-9]*", start):
         start = "1"
-    if "line-numbers" in pre_attrs.get("class", "").split():
-        options.append(f'linenums="{start}"')
+    numbered = "line-numbers" in classes
+    classes = [name for name in classes if name != "line-numbers"]
     highlight = pre_attrs.get("data-highlight", "")
-    valid_highlight = bool(re.fullmatch(r"[1-9][0-9]*(?:-[1-9][0-9]*)?(?:,[1-9][0-9]*(?:-[1-9][0-9]*)?)*", highlight))
-    if valid_highlight:
+    if not re.fullmatch(r"[1-9][0-9]*(?:-[1-9][0-9]*)?(?:,[1-9][0-9]*(?:-[1-9][0-9]*)?)*", highlight):
+        highlight = ""
+
+    source = html.unescape(body).removesuffix("\n")
+    is_code = _is_code(language)
+    fit_title = "" if re.search(r'["\n\t]', title) else title
+    # Zensical draws `mermaid` and highlights any other fence it does not know. The
+    # highlighter numbers its line anchors, so a number as id would clash there.
+    drawn = language == "mermaid"
+    fit_ident = ident if _FENCE_NAME.fullmatch(ident) and (drawn or not ident.isdigit()) else ""
+    fit_classes = [name for name in classes if _FENCE_NAME.fullmatch(name)]
+    fit_others = {name: value for name, value in others.items() if not re.search(r"[\n\t]", value)}
+    if not is_code:
+        title, ident, classes, others = fit_title, fit_ident, fit_classes, fit_others
+    elif (
+        "\t" in source
+        or (source and _BLANK_EDGE.search(source + "\n"))
+        or not _FENCE_LANGUAGE.fullmatch(language)
+        or not all(name.startswith("data-") for name in others)
+        or (title, ident, classes, others) != (fit_title, fit_ident, fit_classes, fit_others)
+    ):
+        extra = {**({"id": pre_attrs["id"]} if ident else {}), **others}
+        first = int(start) if numbered else -1
+        return _highlighted(source, language, title, first, highlight, classes, extra)
+
+    options = []
+    if title:
+        # The highlighter escapes a title itself, the diagram does not.
+        options.append(f'title="{html.escape(title) if drawn else title}"')
+    if numbered:
+        options.append(f'linenums="{start}"')
+    if highlight:
         options.append(f'hl_lines="{highlight.replace(",", " ")}"')
-
-    source = html.unescape(body)
-    if language == "tsv":
-        # Python-Markdown expands tabs before its fence highlighter sees them.
-        # Highlight the original body with the same Pymdownx highlighter here.
-        from pymdownx.highlight import Highlight
-
-        lines = []
-        if valid_highlight:
-            for part in highlight.split(","):
-                ends = [int(value) for value in part.split("-")]
-                lines.extend(range(ends[0], min(ends[-1], source.count("\n") + 1) + 1))
-        return "\n\n" + Highlight(None, pygments_lang_class=True).highlight(
-            source, language, title=pre_attrs.get("title"),
-            linestart=int(start) if "line-numbers" in pre_attrs.get("class", "").split() else -1,
-            hl_lines=lines,
-        ) + "\n\n"
     # A fence must be longer than any backtick run inside the payload.
     longest = max((len(run) for run in re.findall(r"`+", source)), default=0)
     fence = "`" * max(3, longest + 1)
 
     head = fence + language
-    if options:
+    if ident or classes or others or (options and not is_code):
+        names = [f"#{ident}"] if ident else []
+        names += [f".{name}" for name in classes]
+        inner = " ".join([*names, *options]) + _attr_text(others)
+        head = f"{fence}{language or 'text'} {{{inner.strip()}}}"
+    elif options:
         head += " " + " ".join(options)
-    return f"\n\n{head}\n{source.strip(chr(10))}\n{fence}\n\n"
+    return f"{head}\n{source}\n{fence}"
+
+
+def _highlighted(
+    source: str,
+    language: str,
+    title: str,
+    first_line: int,
+    highlight: str,
+    classes: list[str],
+    extra: dict[str, str],
+) -> str:
+    """The HTML the theme's highlighter makes, for a block a fence cannot carry.
+
+    Python-Markdown expands the tabs of a fence before its highlighter sees
+    them and drops the blank lines at its edges, and a fence line takes neither
+    every attribute nor every title.
+    """
+    from pymdownx.highlight import Highlight
+
+    lines: list[int] = []
+    count = source.count("\n") + 1
+    for part in highlight.split(",") if highlight else ():
+        ends = [int(value) for value in part.split("-")]
+        lines.extend(range(ends[0], min(ends[-1], count) + 1))
+    language = language if language and _has_lexer(language) else "text"
+    # The way to keep blank edges that every supported release of the package has.
+    keep = [{"name": language, "lang": language, "options": {"stripnl": False}}]
+    block = Highlight(None, pygments_lang_class=True, extend_pygments_lang=keep).highlight(
+        source + "\n",
+        language,
+        title=title or None,
+        linestart=first_line,
+        hl_lines=lines,
+        classes=[html.escape(name) for name in classes],
+    )
+    return _shield(block.replace("<div", f"<div{_attr_text(extra)}", 1))
+
+
+def _shield(text: str) -> str:
+    """Character references for what Python-Markdown rewrites even in raw HTML.
+
+    It turns a tab into spaces, empties a line of spaces, and reads a line of
+    backticks or tildes as a fence.
+    """
+    text = text.replace("\t", "&#9;").replace("```", "&#96;" * 3).replace("~~~", "&#126;" * 3)
+    return re.sub(r"^ (?= *$)", "&#32;", text, flags=re.MULTILINE)
 
 
 _DIFF_LINE_CLASS = {"+": "line diff add", "-": "line diff remove", " ": "line"}
@@ -157,10 +260,8 @@ def _html_diff(pre_attrs: dict[str, str], code_attrs: dict[str, str], body: str)
     Markdown fence, which cannot carry the per-line markers.
     """
     pre_class = (pre_attrs.get("class", "") + " has-diff").strip()
-    pre_open = f'<pre class="{pre_class}"'
-    if title := pre_attrs.get("title"):
-        pre_open += f' title="{title}"'
-    pre_open += ">"
+    others = {name: value for name, value in pre_attrs.items() if name != "class"}
+    pre_open = f'<pre class="{pre_class}"{_attr_text(others)}>'
     code_class = code_attrs.get("class", "")
     code = body[:-1] if body.endswith("\n") else body
     lines = []
@@ -199,19 +300,51 @@ def _dedent(chunk: str) -> str:
     return "\n".join(out)
 
 
+def _style_task_item(match: re.Match[str]) -> str:
+    attrs = match.group("attrs")
+    if 'class="' in attrs:
+        attrs = attrs.replace('class="', 'class="task-list-item ', 1)
+    else:
+        attrs = f' class="task-list-item"{attrs}'
+    return f'<li{attrs}>{match.group("space")}<input type="checkbox"'
+
+
+def _html_chunk(chunk: str) -> str:
+    """Carve's own HTML, ready to stand between Markdown lines."""
+    chunk = _dedent(chunk)
+    # The theme styles a task list by class; without them the bullet marker
+    # shows next to the checkbox.
+    if _TASK_ITEM.search(chunk):
+        chunk = _TASK_ITEM.sub(_style_task_item, chunk)
+        chunk = re.sub(
+            r"<ul>(\s*<li class=\"task-list-item\")", r'<ul class="task-list">\1', chunk
+        )
+    pieces: list[str] = []
+    position = 0
+    for match in _RAW_TEXT.finditer(chunk):
+        pieces.append(_BLANK_RUN.sub("\n\n", chunk[position : match.start("body")]))
+        pieces.append(_shield(match.group("body")))
+        position = match.end("body")
+    pieces.append(_BLANK_RUN.sub("\n\n", chunk[position:]))
+    return "".join(pieces).strip("\n")
+
+
 def adapt(carve_html: str) -> str:
     """Rewrite Carve's HTML into the hybrid page body."""
     out = carve_html
     section_ids: list[str] = []
 
-    def take_section(match: re.Match[str]) -> str:
-        section_ids.append(_attrs(match.group(0)).get("id", ""))
-        return ""
-
     # Sections are dropped rather than kept: they carry the heading's id, which
     # moves onto the heading itself, and a Markdown heading cannot live inside
     # a raw HTML block anyway - Python-Markdown would pass it through as text.
-    pieces: list[str] = []
+    blocks: list[str] = []
+    pending: list[str] = []
+
+    def add_markdown(text: str) -> None:
+        """Blank lines on both sides, so Python-Markdown sees a new block."""
+        blocks.extend((_html_chunk("".join(pending)), text.strip("\n")))
+        pending.clear()
+
     position = 0
     pattern = re.compile(
         "|".join(
@@ -225,7 +358,8 @@ def adapt(carve_html: str) -> str:
         re.DOTALL,
     )
     for match in pattern.finditer(out):
-        pieces.append(out[position : match.start()])
+        before = out[position : match.start()]
+        pending.append(before)
         position = match.end()
         if match.group("section"):
             section_ids.append(_attrs(match.group("section")).get("id", ""))
@@ -234,7 +368,7 @@ def adapt(carve_html: str) -> str:
                 section_ids.pop()
         elif match.group("level"):
             attrs = _attrs(match.group("attrs"))
-            pieces.append(
+            add_markdown(
                 _markdown_heading(
                     int(match.group("level")),
                     match.group("text"),
@@ -244,7 +378,8 @@ def adapt(carve_html: str) -> str:
             )
         else:
             body = match.group("body")
-            pre_attrs = _code_attrs(out, _attrs(match.group("pre_attrs")), match.start())
+            figure = _figure_attrs(before)
+            pre_attrs = _code_attrs(_attrs(match.group("pre_attrs")), figure)
             code_attrs = _attrs(match.group("code_attrs"))
             if _INJECTED_MARKUP.search(body):
                 # An extension has already put ELEMENTS inside this code block -
@@ -254,34 +389,14 @@ def adapt(carve_html: str) -> str:
                 # Markdown as a fence would print those tags as text, so the
                 # block stays HTML and forfeits the theme's highlighting, which
                 # is the cheaper of the two losses.
-                pieces.append(match.group(0))
-            elif _is_diff(out, pre_attrs, match.start()):
+                pending.append(match.group(0))
+            elif _is_diff(pre_attrs, figure):
                 # A `{.diff}` fence carries per-line +/-/space markers a Markdown
                 # fence cannot express; present it as HTML instead. With a caption
                 # the class sits on the enclosing figure (markup-carve/carve#2370).
-                pieces.append(_html_diff(pre_attrs, code_attrs, body))
+                pending.append(_html_diff(pre_attrs, code_attrs, body))
             else:
-                pieces.append(_markdown_code(pre_attrs, code_attrs, body))
-    pieces.append(out[position:])
-    out = "".join(_dedent(piece) if not piece.startswith("\n\n") else piece for piece in pieces)
-
-    # The theme styles a task list by class; without them the bullet marker
-    # shows next to the checkbox.
-    if _TASK_ITEM.search(out):
-        def style_task_item(match: re.Match[str]) -> str:
-            attrs = match.group("attrs")
-            if 'class="' in attrs:
-                attrs = attrs.replace('class="', 'class="task-list-item ', 1)
-            else:
-                attrs = f' class="task-list-item"{attrs}'
-            return f'<li{attrs}>{match.group("space")}<input type="checkbox"'
-
-        out = _TASK_ITEM.sub(style_task_item, out)
-        out = re.sub(
-            r"<ul>(\s*<li class=\"task-list-item\")", r'<ul class="task-list">\1', out
-        )
-
-    # Collapse the blank-line runs the rewrites introduced, and make sure every
-    # raw HTML chunk is still separated from a Markdown line by a blank line.
-    out = re.sub(r"\n{3,}", "\n\n", out)
-    return out.strip("\n") + "\n"
+                add_markdown(_markdown_code(pre_attrs, code_attrs, body))
+    pending.append(out[position:])
+    blocks.append(_html_chunk("".join(pending)))
+    return "\n\n".join(filter(None, blocks)) + "\n"
