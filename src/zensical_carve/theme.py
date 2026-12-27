@@ -159,7 +159,10 @@ def _markdown_code(pre_attrs: dict[str, str], code_attrs: dict[str, str], body: 
     source = html.unescape(body).removesuffix("\n")
     is_code = _is_code(language)
     fit_title = "" if re.search(r'["\n\t]', title) else title
-    fit_ident = ident if _FENCE_NAME.fullmatch(ident) else ""
+    # Zensical draws `mermaid` and highlights any other fence it does not know. The
+    # highlighter numbers its line anchors, so a number as id would clash there.
+    drawn = language == "mermaid"
+    fit_ident = ident if _FENCE_NAME.fullmatch(ident) and (drawn or not ident.isdigit()) else ""
     fit_classes = [name for name in classes if _FENCE_NAME.fullmatch(name)]
     fit_others = {name: value for name, value in others.items() if not re.search(r"[\n\t]", value)}
     if not is_code:
@@ -168,7 +171,6 @@ def _markdown_code(pre_attrs: dict[str, str], code_attrs: dict[str, str], body: 
         "\t" in source
         or (source and _BLANK_EDGE.search(source + "\n"))
         or not _FENCE_LANGUAGE.fullmatch(language)
-        or ident.isdigit()  # the theme numbers its line anchors the same way
         or not all(name.startswith("data-") for name in others)
         or (title, ident, classes, others) != (fit_title, fit_ident, fit_classes, fit_others)
     ):
@@ -178,7 +180,8 @@ def _markdown_code(pre_attrs: dict[str, str], code_attrs: dict[str, str], body: 
 
     options = []
     if title:
-        options.append(f'title="{title}"')
+        # The highlighter escapes a title itself, the diagram does not.
+        options.append(f'title="{html.escape(title) if drawn else title}"')
     if numbered:
         options.append(f'linenums="{start}"')
     if highlight:
