@@ -397,7 +397,7 @@ class _PageIds:
     """
 
     _ID = re.compile(r'<[a-zA-Z][^>]*?\sid="([^"]*)"')
-    _TARGET = re.compile(r'\s(?:id|name)="([^"]*)"')
+    _NAME = re.compile(r'<a\b[^>]*?\sname="([^"]*)"')
     _LINK = re.compile(r'(?<=\shref="#)[^"]*')
 
     def __init__(self) -> None:
@@ -439,12 +439,13 @@ class _PageIds:
         links = self._LINK.findall(markup)
         if len(links) != len(self._LINK.findall(prefixed)):
             return prefixed
-        targets = {html.unescape(name) for name in self._TARGET.findall(markup)}
+        found = [*self._ID.findall(prefixed), *self._NAME.findall(prefixed)]
+        targets = {html.unescape(name) for name in found}
         originals = iter(links)
 
         def restore(match: re.Match[str]) -> str:
             original = next(originals)
-            target = html.unescape(original).partition(":~:")[0]
+            target = html.unescape(match.group(0)).partition(":~:")[0]
             return match.group(0) if targets & {target, unquote(target)} else original
 
         return self._LINK.sub(restore, prefixed)
