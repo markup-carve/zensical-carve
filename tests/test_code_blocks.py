@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import html
 import re
 import time
@@ -15,15 +16,14 @@ markdown = pytest.importorskip("markdown")
 zensical_config = pytest.importorskip("zensical.config")
 
 
-def _host(page: str, tmp_path) -> str:
+def _host(page: str, tmp_path, fences=({"name": "carve", "class": "carve", "format": fence},)) -> str:
     """The page through Zensical's default Markdown extensions, plus the carve fence."""
     (tmp_path / "docs").mkdir(exist_ok=True)
     (tmp_path / "zensical.toml").write_text('[project]\nsite_name = "t"\n', encoding="utf-8")
     config = zensical_config.parse_config(str(tmp_path / "zensical.toml"))
-    options = config["mdx_configs"]
-    options["pymdownx.superfences"]["custom_fences"] = [
-        {"name": "carve", "class": "carve", "format": fence}
-    ]
+    options = copy.deepcopy(config["mdx_configs"])
+    if fences is not None:
+        options["pymdownx.superfences"]["custom_fences"] = list(fences)
     page = page.split("---\n", 2)[2]
     return markdown.markdown(
         page, extensions=config["markdown_extensions"], extension_configs=options
@@ -58,6 +58,32 @@ def test_a_diff_keeps_its_tabs_and_blank_lines(tmp_path):
     page = convert("{.diff}\n```go\n-a\n\n\n+\tb\n```\n")
 
     assert _code(_host(page, tmp_path)).rstrip("\n") == "-a\n\n\n+\tb"
+
+
+@pytest.mark.parametrize("language", ["mermaid", "graphviz", "my-diagram"])
+@pytest.mark.parametrize("head", ["", '{#fig .wide title="a \\"b\\"" lang=de}\n'])
+def test_a_diagram_with_tabs_still_reaches_its_custom_fence(tmp_path, language, head):
+    page = convert(f"{head}```{language}\n\n\ta --> b\n```\n")
+
+    assert f"```{language}" in page
+    if language == "mermaid":
+        rendered = _host(page, tmp_path, fences=None)
+        assert re.search(r'<pre[^>]* class="mermaid', rendered)
+
+
+def test_a_numeric_id_does_not_clash_with_the_line_anchors(tmp_path):
+    page = convert("{#1 .line-numbers}\n```py\na\n```\n\n{.line-numbers}\n```py\nb\n```\n")
+    ids = re.findall(r' id="([^"]*)"', _host(page, tmp_path))
+
+    assert "1" in ids
+    assert len(ids) == len(set(ids))
+
+
+def test_a_tab_in_a_title_or_an_attribute_stays(tmp_path):
+    out = _host(convert('{data-delimiter="\t" title="a\tb"}\n```py\na\n```\n'), tmp_path)
+
+    assert "a\tb" in html.unescape(out)
+    assert 'data-delimiter="\t"' in html.unescape(out)
 
 
 def test_a_carve_example_is_not_rendered_by_the_registered_fence(tmp_path):

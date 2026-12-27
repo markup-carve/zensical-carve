@@ -24,8 +24,14 @@ converting the whole page would trade one set of flaws for a worse set.
 
 from __future__ import annotations
 
+import functools
 import html
 import re
+
+from pygments.lexers import get_lexer_by_name
+from pygments.util import ClassNotFound
+
+from .prerender import KROKI_LANGUAGES
 
 __all__ = ["adapt"]
 
@@ -106,6 +112,29 @@ def _attr_text(attrs: dict[str, str]) -> str:
     return "".join(f' {name}="{value}"' for name, value in attrs.items())
 
 
+@functools.lru_cache(maxsize=256)
+def _is_code(language: str) -> bool:
+    """Whether the block is code to highlight rather than input for a fence of the site.
+
+    A diagram such as ``mermaid`` is drawn by a custom fence, which sees the
+    block only while it is one.
+    """
+    if not language or not _FENCE_LANGUAGE.fullmatch(language):
+        return True
+    if language in KROKI_LANGUAGES:
+        return False
+    try:
+        get_lexer_by_name(language)
+    except ClassNotFound:
+        return False
+    return True
+
+
+def _fits_name(name: str) -> bool:
+    # A number would clash with the ones the theme gives its line anchors.
+    return bool(_FENCE_NAME.fullmatch(name)) and not name.isdigit()
+
+
 def _markdown_code(pre_attrs: dict[str, str], code_attrs: dict[str, str], body: str) -> str:
     """A fenced block, so the theme highlights it and offers a copy button."""
     language = ""
@@ -131,13 +160,21 @@ def _markdown_code(pre_attrs: dict[str, str], code_attrs: dict[str, str], body: 
         highlight = ""
 
     source = html.unescape(body).removesuffix("\n")
-    if (
+    fit_title = "" if re.search(r'["\n\t]', title) else title
+    fit_ident = ident if _fits_name(ident) else ""
+    fit_classes = [name for name in classes if _FENCE_NAME.fullmatch(name)]
+    fit_others = {
+        name: value
+        for name, value in others.items()
+        if name.startswith("data-") and not re.search(r"[\n\t]", value)
+    }
+    if not _is_code(language):
+        title, ident, classes, others = fit_title, fit_ident, fit_classes, fit_others
+    elif (
         "\t" in source
         or (source and _BLANK_EDGE.search(source + "\n"))
-        or re.search(r'["\n]', title)
         or not _FENCE_LANGUAGE.fullmatch(language)
-        or not all(map(_FENCE_NAME.fullmatch, [*classes, *([ident] if ident else [])]))
-        or any(not name.startswith("data-") or "\n" in value for name, value in others.items())
+        or (title, ident, classes, others) != (fit_title, fit_ident, fit_classes, fit_others)
     ):
         extra = {**({"id": pre_attrs["id"]} if ident else {}), **others}
         first = int(start) if numbered else -1
@@ -187,7 +224,9 @@ def _highlighted(
     for part in highlight.split(",") if highlight else ():
         ends = [int(value) for value in part.split("-")]
         lines.extend(range(ends[0], min(ends[-1], count) + 1))
-    block = Highlight(None, pygments_lang_class=True, stripnl=False).highlight(
+    highlighter = Highlight(None, pygments_lang_class=True)
+    highlighter.stripnl = False  # no argument in older releases of the package
+    block = highlighter.highlight(
         source + "\n",
         language or "text",
         title=title or None,

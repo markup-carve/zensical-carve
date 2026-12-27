@@ -100,7 +100,9 @@ A code block a Markdown fence cannot carry is highlighted while the page is
 prepared instead: one with a tab, a blank line at its start or end or a line of
 spaces, which Python-Markdown would change, and one with an attribute or title
 the fence line does not take. It has the same colors, but its lines and line
-numbers carry no anchors.
+numbers carry no anchors. A diagram language such as `mermaid`, and any language
+without a highlighter, always stays a fence, so a custom fence can draw it; there
+Python-Markdown still turns tabs into spaces.
 
 A ` ```carve ` example in a `.crv` page is highlighted under the alias `crv`, so
 a site that registers the `carve` fence shows its source.
