@@ -372,7 +372,7 @@ def _render_fence(source: str, md: Any) -> str:
     markup = render_with()
     page = _PageIds.of(md)
     if page is not None:
-        if prefix := page.prefix(markup):
+        if prefix := page.prefix(markup, getattr(md, "lines", ())):
             markup = page.restore_links(render_with(id_prefix=prefix), markup)
         page.claim(markup)
     if prerender_options is not None:
@@ -398,6 +398,10 @@ class _PageIds:
 
     _ID = re.compile(r'<[a-zA-Z][^>]*?\sid="([^"]*)"')
     _NAME = re.compile(r'<a\b[^>]*?\sname="([^"]*)"')
+    _NUMBER = re.compile(r"carve-(\d+)-")
+    #: Names written by hand on the page: in HTML, or in an attribute list.
+    _WRITTEN = re.compile(r"""(?:\b(?:id|name)\s*=\s*["']?|\{[^{}\n]*#)carve-(\d+)-""", re.IGNORECASE)
+    _HEADING = re.compile(r"^[ >\t]*#+[ \t]*(\S.*)", re.MULTILINE)
     _LINK = re.compile(r'(?<=\shref="#)[^"]*')
 
     def __init__(self) -> None:
@@ -406,6 +410,8 @@ class _PageIds:
     def reset(self) -> None:
         self._blocks = 0
         self._used: set[str] = set()
+        self._numbers: set[str] = set()
+        self._scanned: Any = None
 
     @classmethod
     def of(cls, md: Any) -> _PageIds | None:
@@ -418,17 +424,28 @@ class _PageIds:
         md.registerExtension(ids)
         return ids
 
-    def prefix(self, markup: str) -> str:
+    def prefix(self, markup: str, page: Sequence[str]) -> str:
         """The prefix a block needs because one of its ids is taken, or ``""``.
 
-        Only then, so an id that is unique on the page keeps its name.
+        Only then, so an id that is unique on the page keeps its name. A number is
+        skipped when ``page``, the lines around the block, or the block itself has
+        a name that starts with it.
         """
         self._blocks += 1
         ids = set(self._ID.findall(markup))
         if ids.isdisjoint(self._used):
             return ""
-        prefixes = (f"carve-{number}-" for number in itertools.count(self._blocks))
-        return next(p for p in prefixes if self._used.isdisjoint(p + ident for ident in ids))
+        if self._scanned is not page:
+            self._scanned = page
+            self._numbers.update(self._WRITTEN.findall("\n".join(page)))
+            for heading in self._HEADING.findall("\n".join(page)):
+                self._reserve([re.sub(r"[\W_]+", "-", heading.lower())])
+        self._reserve([*ids, *self._NAME.findall(markup)])
+        numbers = map(str, itertools.count(self._blocks))
+        return f"carve-{next(n for n in numbers if n not in self._numbers)}-"
+
+    def _reserve(self, names: Sequence[str]) -> None:
+        self._numbers.update(m[1] for m in map(self._NUMBER.match, names) if m)
 
     def restore_links(self, prefixed: str, markup: str) -> str:
         """The prefixed block with every link that leads out of it as in ``markup``.
@@ -451,7 +468,9 @@ class _PageIds:
         return self._LINK.sub(restore, prefixed)
 
     def claim(self, markup: str) -> None:
-        self._used.update(self._ID.findall(markup))
+        ids = self._ID.findall(markup)
+        self._used.update(ids)
+        self._reserve([*ids, *self._NAME.findall(markup)])
 
 
 @functools.lru_cache(maxsize=1)

@@ -92,9 +92,9 @@ def test_links_inside_a_prefixed_block_follow_its_names(tmp_path):
         '```=html\n<a href="#carve-2-Intro">back</a>\n```\n````\n'
     )
 
-    assert 'href="#carve-2-spot"' in out
-    assert 'name="carve-2-spot"' in out
-    assert 'href="#carve-2-Setup:~:text=Hello"' in out
+    assert 'href="#carve-3-spot"' in out
+    assert 'name="carve-3-spot"' in out
+    assert 'href="#carve-3-Setup:~:text=Hello"' in out
     assert '<a href="#carve-2-Intro">back</a>' in out
 
 
@@ -109,6 +109,30 @@ def test_a_link_is_not_moved_to_a_target_that_does_not_exist(tmp_path):
 
     assert '<a href="#spot">code</a>' in out
     assert '<a href="#mine">raw</a>' in out
+
+
+@pytest.mark.parametrize(
+    "before,inside,after",
+    [
+        ("", '```=html\n<a id="carve-2-Intro">x</a>\n```\n', ""),
+        ("", '```=html\n<a name="carve-2-Intro">x</a>\n```\n', ""),
+        ('<a id="carve-2-Intro">x</a>\n\n', "", ""),
+        ("", "", "\n<a name='carve-2-Setup'>x</a>\n"),
+        ("", "", "\n# Later {#carve-2-Setup}\n"),
+        ("", "", "\n## Carve 2 Setup\n"),
+    ],
+)
+def test_a_generated_name_skips_the_ones_on_the_page(tmp_path, before, inside, after):
+    settings = "[tool.zensical-carve]\nallow-raw-html = true\n"
+    (tmp_path / "zensical.toml").write_text(settings, encoding="utf-8")
+    out = _markdown().convert(
+        f"{before}```carve\n# Intro\n\n# Setup\n```\n\n"
+        f"````carve\n# Setup\n\n[back](#Intro) [here](#Setup)\n\n{inside}````\n{after}"
+    )
+
+    assert '<a href="#Intro">back</a>' in out
+    assert '<a href="#carve-3-Setup">here</a>' in out
+    assert 'id="carve-3-Setup"' in out
 
 
 def test_a_prefix_that_is_taken_is_not_used():
