@@ -267,3 +267,13 @@ def test_a_byte_order_mark_does_not_hide_the_front_matter():
 
     assert yaml.safe_load(page.split("---\n")[1])["title"] == "T"
     assert "\ufeff" not in page
+
+
+def test_a_page_from_a_file_without_a_stem_is_recognized(tmp_path):
+    docs = _tree(tmp_path)
+    (docs / ".crv").write_text("# Hi\n", encoding="utf-8")
+    page = convert_tree(docs).written[0]
+    _append(page)
+
+    assert convert_tree(docs).written == [page]
+    assert clean_tree(docs) == [page]
