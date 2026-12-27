@@ -15,11 +15,17 @@ Zensical renders pages with Python-Markdown and reads `markdown_extensions` from
 `zensical.toml`, so a Carve block is a `pymdownx.superfences` custom fence:
 
 ```toml
+[project.markdown_extensions]
 pymdownx.superfences.custom_fences = [
   { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
   { name = "carve", class = "carve", format = "zensical_carve.fence" },
 ]
 ```
+
+The `[project.markdown_extensions]` table replaces Zensical's default Markdown
+extensions, so list every extension the site uses in it. The `zensical.toml`
+that `zensical new` writes already has the full table; add the `carve` line to
+its `custom_fences`.
 
 Then anywhere in a `.md` page:
 
@@ -36,6 +42,12 @@ A *bold* and /italic/ line, {=highlighted=} text, and a `code` span.
 Note the **dot** in `zensical_carve.fence`. Zensical resolves these symbols with
 `rsplit(".", 1)`, so the `module:function` spelling that other tools accept
 fails during config parsing with `ValueError: not enough values to unpack`.
+
+Each block is a document of its own. When one uses an id that an earlier block
+on the page already has, such as `fn1` for its first footnote, its ids and the
+links to them get a prefix such as `carve-2-`. A block Carve refuses, because an
+extension name is wrong for example, is shown as its source, and the build
+prints `zensical-carve: a carve fence is shown as source: ...` with the reason.
 
 ## A whole `.crv` page
 
@@ -198,8 +210,9 @@ Options: `--docs-dir` (default `docs`), `--config FILE`, `--extension NAME`
 (repeatable, enables a Carve extension), `--emoji none|unicode|twemoji`,
 `--symbols FILE.json`, `--prerender LANGUAGE` (repeatable), `--prerender-url
 URL`, `--includes`, `--include-root DIR`, `--lint`, `--lint-rule
-RULE[=on|off]` (repeatable), `--caption-hints`, `--force`, `--raw-html`. Each
-has a key in the configuration table above. `lint` takes `--docs-dir`,
+RULE[=on|off]` (repeatable), `--caption-hints`, `--force`, `--raw-html`,
+`--allow-raw-html`. Each has a key in the configuration table above, except
+`--config` and `--force`. `lint` takes `--docs-dir`,
 `--config`, `--extension`, `--includes`, `--include-root`, `--lint-rule` and
 `--caption-hints`.
 
@@ -210,15 +223,11 @@ printed before it starts, so `zensical-carve build -- --strict` (or `-s`)
 checks them itself and exits 1 before running `zensical build`. A ` ```carve `
 block inside a Markdown page is not linted.
 
-Every finding counts, hints included. Spellings that still render but are not
-canonical are findings too: a thematic break written other than `***`
-(`thematic-break-spelling`) and a glued cell alignment such as `|=>`
-(`deprecated-cell-alignment`, write `|={>}`). Rewrite them, or silence one
-line with a comment above it:
+Every finding counts, hints included. Silence one line with a comment above it:
 
 ```text
-%% carve-lint-disable-next-line thematic-break-spelling
----
+%% carve-lint-disable-next-line unattached-block-attribute
+{#a}
 ```
 
 ### Lint rules
@@ -235,6 +244,11 @@ page; the other rules stay at their defaults:
 lint = true
 lint-rules = { heading-marker-mixed = true, unattached-block-attribute = "off" }
 ```
+
+Two more rules help when a page moves from Carve 0.1 and are off as well:
+`thematic-break-spelling` finds a `---` that was a thematic break there and is
+text in 0.2 (write `***`), and `deprecated-cell-alignment` finds a glued cell
+alignment such as `|=>` (write `|={>}`).
 
 `--lint-rule heading-marker-mixed` turns one on for a single run, and
 `--lint-rule heading-marker-mixed=off` turns it off; a flag beats the file for
@@ -499,12 +513,11 @@ For handbooks and specifications rather than product docs:
 
 ### Collisions with Zensical, measured
 
-Three extensions do something Zensical already does, so enabling them duplicates
-rather than adds:
+Three extensions do something Zensical already does:
 
 | extension | what happens | verdict |
 | --- | --- | --- |
-| `heading-permalinks` | Carve adds a `¶` anchor, and Zensical's `toc.permalink` already added one | **do not enable** - you get two |
+| `heading-permalinks` | on a whole page Carve's `¶` anchor gives way to the one of Zensical's `toc.permalink`; a Carve block has only Carve's | needed only for Carve blocks and `raw-html` |
 | `toc` / `table-of-contents` | renders a `<nav>` into the page body; the theme's sidebar table of contents is separate and already populated | enable only if you want a second, in-body one |
 | `tabs` | emits `<div class="tabs">` with radio inputs and Carve's own class names, which Material's tab CSS does not style | works, needs your own CSS |
 
@@ -525,6 +538,7 @@ engine without one renders `:smile:` as its own source text. Set `emoji`:
 emoji = "twemoji"
 ```
 
+Every name and alias Zensical knows works, `:email:` as well as `:e-mail:`.
 `twemoji` emits the same `<img class="twemoji">` element Zensical emits for a
 Markdown page, from Zensical's own emoji index and pointing at the same CDN, so
 the two page types look identical and the theme's sizing applies. `unicode`

@@ -388,7 +388,7 @@ def test_the_0_1_toc_name_places_the_table_where_the_block_stands():
 def test_lint_positions_count_characters_from_byte_offsets():
     findings = [f for f in lint("äb\n\n{#a}\n") if f["rule"] == "unattached-block-attribute"]
     assert [(f["line"], f["column"]) for f in findings] == [(3, 1)]
-    assert zensical_carve._position("äü {", len("äü ".encode("utf-8"))) == (1, 4)
+    assert zensical_carve._Positions("äü {".encode("utf-8")).at(len("äü ".encode("utf-8"))) == (1, 4)
 
 
 # --- 0.2 standard extensions -----------------------------------------------
@@ -475,3 +475,36 @@ def test_a_whole_page_renders_the_configured_extension(tmp_path, monkeypatch):
 def test_the_graphviz_name_claims_the_dot_fence_as_in_0_1():
     html = render("``` dot\ndigraph{a->b}\n```\n", extensions=["fenced-render-graphviz"])
     assert '<pre class="graphviz"' in html
+
+
+def test_prepare_reports_an_include_when_includes_are_off(tmp_path, capsys, monkeypatch):
+    _include_site(tmp_path, includes=False)
+    monkeypatch.chdir(tmp_path)
+
+    assert main(["prepare", "--lint"]) == 0
+
+    err = capsys.readouterr().err
+    assert err.count("WARNING: docs/page.crv:") == err.count("include-no-resolver") > 0
+
+
+def test_positions_count_characters_and_stay_fast():
+    import time
+
+    positions = zensical_carve._Positions("é [a]\r\nü🦀 [b]\n\n".encode())
+    assert [positions.at(offset) for offset in (0, 3, 8, 15, 20, 99)] == [
+        (1, 1),
+        (1, 3),
+        (2, 1),
+        (2, 4),
+        (4, 1),
+        (4, 1),
+    ]
+
+    def seconds(count: int) -> float:
+        page = "[oops][nope]\n" * count
+        started = time.perf_counter()
+        assert len(zensical_carve.lint(page)) == count
+        return time.perf_counter() - started
+
+    small = min(seconds(1000) for _ in range(3))
+    assert min(seconds(8000) for _ in range(3)) < small * 24

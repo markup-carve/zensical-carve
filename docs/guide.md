@@ -11,6 +11,7 @@ Markdown page or as a complete `.crv` page.
 Register a `pymdownx.superfences` custom fence in `zensical.toml`:
 
 ```toml
+[project.markdown_extensions]
 pymdownx.superfences.custom_fences = [
   { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
   { name = "carve", class = "carve", format = "zensical_carve.fence" },
@@ -18,7 +19,12 @@ pymdownx.superfences.custom_fences = [
 ```
 
 The formatter uses a dot between the module and function. Zensical does not
-accept the `module:function` spelling here.
+accept the `module:function` spelling here. The table replaces Zensical's
+default Markdown extensions, so list every extension the site uses in it; the
+`zensical.toml` that `zensical new` writes already has the full table. A second
+Carve block whose heading or footnote ids are already used on the page gets a
+prefix such as `carve-2-` on its ids and on the links to them. A block Carve
+refuses is shown as its source, and the build prints the reason.
 
 ````markdown
 ```carve
@@ -92,10 +98,9 @@ with no definition) on every `.crv` page, and exits 1 when it finds any. With
 `lint = true` or `--lint`, `prepare` and `build` print the same findings as
 warnings, and `zensical-carve build -- --strict` stops before Zensical runs.
 With includes on, the linter also checks every included Carve file and names
-the file of each finding there. Non-canonical spellings such as a `---`
-thematic break are findings too, and so is a caption-looking paragraph, which
-Carve 0.2 reports by default; see the [reference](reference.md) for the rule ids
-and the suppression comment.
+the file of each finding there. A caption-looking paragraph is a finding too,
+which Carve 0.2 reports by default; see the [reference](reference.md) for the
+rule ids and the suppression comment.
 
 Carve 0.2.3 keeps its style rules (mixed heading markers, overindented blocks
 and the like) off by default. Turn one on, or a default rule off, with
