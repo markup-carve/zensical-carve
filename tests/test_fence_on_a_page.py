@@ -70,6 +70,26 @@ def test_every_footnote_on_the_page_has_its_own_target():
     assert "Other" in ids
 
 
+def test_a_link_out_of_a_prefixed_block_keeps_its_target():
+    out = _markdown().convert(
+        "```carve\n# Intro\n\n# Setup\n```\n\n"
+        "```carve\n# Setup\n\n# Größe & [x](#Intro)\n\n[back](#Intro) [here](#Setup) [md](#md)"
+        " [g](#Größe-x)\n```\n"
+    )
+
+    assert out.count('href="#Intro"') == 2
+    assert 'href="#carve-2-Setup"' in out
+    assert 'href="#md"' in out
+    assert 'href="#carve-2-Größe-x"' in out
+
+
+def test_a_prefix_that_is_taken_is_not_used():
+    block = "```carve\n# Setup\n```\n\n"
+    ids = _ids(_markdown().convert("```carve\n# Setup\n\n# carve-2-Setup\n```\n\n" + block * 3))
+
+    assert len(ids) == len(set(ids)) == 5
+
+
 def test_the_ids_start_over_on_the_next_page():
     md = _markdown()
     first = md.convert(TWO_NOTES)

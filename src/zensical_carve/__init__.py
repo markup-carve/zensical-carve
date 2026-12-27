@@ -23,10 +23,12 @@ from __future__ import annotations
 import bisect
 import functools
 import html
+import itertools
 import re
 import sys
 from pathlib import Path
 from typing import Any, Mapping, Sequence
+from urllib.parse import unquote
 
 __all__ = ["__version__", "CarveError", "fence", "lint", "render"]
 
@@ -369,8 +371,10 @@ def _render_fence(source: str, md: Any) -> str:
     )
     markup = render_with()
     page = _PageIds.of(md)
-    if page is not None and (prefix := page.claim(markup)):
-        markup = render_with(id_prefix=prefix)
+    if page is not None:
+        if prefix := page.prefix(markup):
+            markup = page.restore_links(render_with(id_prefix=prefix), prefix)
+        page.claim(markup)
     if prerender_options is not None:
         from . import prerender
 
@@ -412,16 +416,34 @@ class _PageIds:
         md.registerExtension(ids)
         return ids
 
-    def claim(self, markup: str) -> str:
+    def prefix(self, markup: str) -> str:
         """The prefix a block needs because one of its ids is taken, or ``""``.
 
         Only then, so an id that is unique on the page keeps its name.
         """
         self._blocks += 1
         ids = set(self._ID.findall(markup))
-        prefix = "" if ids.isdisjoint(self._used) else f"carve-{self._blocks}-"
-        self._used.update(prefix + ident for ident in ids)
-        return prefix
+        if ids.isdisjoint(self._used):
+            return ""
+        prefixes = (f"carve-{number}-" for number in itertools.count(self._blocks))
+        return next(p for p in prefixes if self._used.isdisjoint(p + ident for ident in ids))
+
+    def restore_links(self, markup: str, prefix: str) -> str:
+        """The markup without the prefix on links that lead out of the block."""
+        ids = {html.unescape(ident) for ident in self._ID.findall(markup)}
+
+        def restore(match: re.Match[str]) -> str:
+            target = html.unescape(match.group("target"))
+            if ids.isdisjoint((prefix + target, prefix + unquote(target))):
+                return f'{match.group("tag")}{match.group("target")}"'
+            return match.group(0)
+
+        return re.sub(
+            rf'(?P<tag><a\b[^>]*?\shref="#){re.escape(prefix)}(?P<target>[^"]*)"', restore, markup
+        )
+
+    def claim(self, markup: str) -> None:
+        self._used.update(self._ID.findall(markup))
 
 
 @functools.lru_cache(maxsize=1)
