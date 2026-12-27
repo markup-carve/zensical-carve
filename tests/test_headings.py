@@ -147,6 +147,7 @@ def test_a_section_in_a_comment_does_not_swallow_the_headings(host):
     "raw",
     [
         "<style-switcher></style-switcher>\n\n<style>a {}</style>",
+        """<SCRIPT>const tag = "<a href='";</SCRIPT>\n\n<code>it's</code>""",
         '<p data-template="<!-- x">a</p>\n\n<p data-end="-->">b</p>',
     ],
 )
@@ -161,6 +162,13 @@ def test_a_container_with_a_comment_in_an_attribute_is_a_container(host):
     raw = '```=html\n<div data-t="<!-- x -->"><h2>Inside</h2></div>\n```\n'
 
     assert _headings(host(raw, allow_raw_html=True)) == [("2", "Inside")]
+
+
+def test_two_closing_underscores_leave_the_heading_in_the_contents(host):
+    out = host("{#foo_ data-key_=x}\n# Title\n")
+
+    assert '<h1 data-key_="x" id="foo_">Title' in out or '<h1 id="foo_" data-key_="x">Title' in out
+    assert "headerlink" in out
 
 
 def test_an_underscore_in_an_attribute_name_does_not_pair_with_the_id(host):

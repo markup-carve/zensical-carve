@@ -169,9 +169,11 @@ def _markdown_heading(level: int, text: str, attrs: dict[str, str]) -> str | Non
     names += [f".{name}" for name in attrs.get("class", "").split()]
     if not text or not all(map(_ATTR_NAME.fullmatch, names)):
         return None
-    # One underscore at the edge of a name is harmless, two would make emphasis.
-    read = [match.group(0) for match in _INLINE.finditer(" ".join([*names, *attrs]))]
-    if read and (len(read) > 1 or read[0].strip("_")):
+    # An underscore at the edge of a name is harmless, unless one that opens
+    # emphasis meets another.
+    joined = " ".join(["", *names, *attrs])
+    read = [match.group(0) for match in _INLINE.finditer(joined)]
+    if any(part.strip("_") for part in read) or (len(read) > 1 and re.search(r"\W_", joined)):
         return None
     if any("\n" in value for value in attrs.values()):
         return None
@@ -432,7 +434,7 @@ def adapt(carve_html: str) -> str:
     pattern = re.compile(
         "|".join(
             (
-                r"(?P<opaque><!--.*?-->|<(?P<opaque_tag>script|style)(?=[\s>]).*?</(?P=opaque_tag)\s*>)",
+                r"(?P<opaque><!--.*?-->|(?i:<(?P<opaque_tag>script|style)(?=[\s>]).*?</(?P=opaque_tag)\s*>))",
                 r"(?P<section><section\b[^>]*>)",
                 r"(?P<section_end></section>)",
                 _HEADING.pattern,
