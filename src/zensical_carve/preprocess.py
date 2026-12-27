@@ -304,7 +304,7 @@ def _record(path: Path) -> _Record | None:
     digest = lines[end - 1] if lines[end - 1].startswith(f"{DIGEST_KEY}: ") else ""
     last = end - 1 if digest else end
     if lines[1:last][-1:] == [GENERATED_MARKER]:
-        return _Record(None, False)
+        return None if digest else _Record(None, False)
     prefix = f"{SOURCE_KEY}: "
     if lines[1:last][-2:-1] != [GENERATED_MARKER] or not lines[last - 1].startswith(prefix):
         return None
@@ -511,8 +511,8 @@ def clean_tree(docs_dir: Path) -> list[Path]:
         record = _record(target)
         if record is None:
             continue
-        source = target.with_suffix(".crv")
-        if record.intact and (source.exists() or record.source == source.as_posix()):
+        here = os.path.abspath(target.with_suffix(".crv"))
+        if record.intact and os.path.abspath(str(record.source)) == here:
             target.unlink()
             removed.append(target)
         else:

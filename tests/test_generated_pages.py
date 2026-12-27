@@ -104,6 +104,35 @@ def test_clean_keeps_a_renamed_page_and_a_copy_in_another_folder(tmp_path):
     assert (docs / "kept.md").exists() and (docs / "sub" / "b.md").exists()
 
 
+def test_clean_keeps_a_copy_beside_another_source(tmp_path):
+    docs = _tree(tmp_path, a_crv="# Hi\n")
+    convert_tree(docs)
+    (docs / "b.md").write_bytes((docs / "a.md").read_bytes())
+    (docs / "b.crv").write_text("# Other\n", encoding="utf-8")
+
+    assert clean_tree(docs) == [docs / "a.md"]
+
+
+def test_clean_finds_an_orphan_under_another_spelling_of_the_folder(tmp_path, monkeypatch):
+    docs = _tree(tmp_path, a_crv="# Hi\n")
+    monkeypatch.chdir(tmp_path)
+    convert_tree(docs.relative_to(tmp_path))
+    (docs / "a.crv").rename(docs / "b.crv")
+
+    assert clean_tree(docs) == [docs / "a.md"]
+
+
+def test_an_edited_copy_without_its_source_line_is_handwritten(tmp_path):
+    docs = _tree(tmp_path, a_crv="# Hi\n")
+    convert_tree(docs)
+    page = docs / "a.md"
+    lines = page.read_text(encoding="utf-8").splitlines(keepends=True)
+    page.write_text("".join(x for x in lines if SOURCE_KEY not in x) + "Mine\n", encoding="utf-8")
+
+    assert convert_tree(docs).skipped == [page]
+    assert clean_tree(docs) == []
+
+
 def test_a_page_renamed_with_its_source_is_written_again(tmp_path):
     docs = _tree(tmp_path, a_crv="# Hi\n")
     convert_tree(docs)
