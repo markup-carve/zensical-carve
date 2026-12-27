@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import hashlib
 import html
+import http.client
 import os
 import re
 import shlex
@@ -78,19 +79,27 @@ rejected rather than quietly skipped, so a typo and an unsupported language
 read differently.
 """
 
+#: How the engine writes a language whose client library reads JSON.
+_JSON_SCRIPT = re.compile(r'\s*<script type="application/json">')
+_SCRIPT_END = re.compile(r"</script(?=[\s/>])[^>]*>(?P<close>\s*</div>)?", re.IGNORECASE)
+_JSON_LANGUAGES = frozenset({"vega-lite", "chart"})
+
 _XML_PROLOG = re.compile(r"<\?xml[^>]*\?>\s*|<!DOCTYPE[^>]*>\s*", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
 class _Block:
-    """One element whose class names a language somebody asked to prerender."""
+    """One element whose class names a language somebody asked to prerender.
+
+    ``source`` is ``None`` for an element whose shape is not known here.
+    """
 
     tag: str
     language: str
+    attrs: list[tuple[str, str | None]]
     start: int
-    payload_start: int
-    payload_end: int
     end: int
+    source: str | None
 
 
 class _Finder(HTMLParser):
@@ -102,9 +111,10 @@ class _Finder(HTMLParser):
     matched takes no path that can report anything. Reading the tag as a tag
     means an attribute added later is simply another attribute.
 
-    Elements that are not `pre` are collected too. The engine moving the
-    diagram onto a different tag is the next shape change of the same kind,
-    and :func:`apply` turns that one into a warning instead of a silent pass.
+    Vega-Lite and Chart come as a `div` around a JSON `script` instead of a
+    `pre`. Any other element is collected too. The engine moving the diagram
+    onto a different tag is the next shape change of the same kind, and
+    :func:`apply` turns that one into a warning instead of a silent pass.
     """
 
     def __init__(self, wanted: set[str]) -> None:
@@ -113,7 +123,7 @@ class _Finder(HTMLParser):
         self.blocks: list[_Block] = []
         self._markup = ""
         self._lines: list[int] = []
-        self._open: list[tuple[str, int, int] | None] = []
+        self._open: list[tuple[str, list[tuple[str, str | None]], int, int] | None] = []
 
     def find(self, markup: str) -> list[_Block]:
         self._markup = markup
@@ -141,8 +151,9 @@ class _Finder(HTMLParser):
         language = self._language(attrs)
         if tag != "pre":
             if language is not None and not self._open:
-                start = self._offset()
-                self.blocks.append(_Block(tag, language, start, start, start, start))
+                block = self._other_block(tag, language, attrs)
+                if block is not None:
+                    self.blocks.append(block)
             return
         if language is None or self._open:
             # An unlabelled `pre`, or one nested in a block already claimed.
@@ -150,7 +161,24 @@ class _Finder(HTMLParser):
             self._open.append(None)
             return
         start = self._offset()
-        self._open.append((language, start, start + len(self.get_starttag_text() or "")))
+        self._open.append((language, attrs, start, start + len(self.get_starttag_text() or "")))
+
+    def _other_block(
+        self, tag: str, language: str, attrs: list[tuple[str, str | None]]
+    ) -> _Block | None:
+        start = self._offset()
+        if tag == "div":
+            script = _JSON_SCRIPT.match(self._markup, start + len(self.get_starttag_text() or ""))
+            end = _SCRIPT_END.search(self._markup, script.end()) if script else None
+            # The engine's own class comes first; the author may add the other name.
+            classes = (dict(attrs).get("class") or "").split()
+            named = next((name for name in classes if name in _JSON_LANGUAGES), None)
+            if script and end and end["close"] and named:
+                if named not in self._wanted:
+                    return None
+                source = self._markup[script.end() : end.start()].replace("<\\/", "</")
+                return _Block(tag, named, attrs, start, end.end(), source)
+        return _Block(tag, language, attrs, start, start, None)
 
     def handle_endtag(self, tag: str) -> None:
         if tag != "pre" or not self._open:
@@ -158,13 +186,12 @@ class _Finder(HTMLParser):
         entry = self._open.pop()
         if entry is None:
             return
-        language, start, payload_start = entry
+        language, attrs, start, payload_start = entry
         payload_end = self._offset()
         closing = self._markup.find(">", payload_end)
         end = len(self._markup) if closing < 0 else closing + 1
-        self.blocks.append(
-            _Block("pre", language, start, payload_start, payload_end, end)
-        )
+        source = html.unescape(self._markup[payload_start:payload_end])
+        self.blocks.append(_Block("pre", language, attrs, start, end, source))
 
     def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         # `<pre class="mermaid"/>` holds no diagram, and the default handler
@@ -271,7 +298,7 @@ def apply(
     pieces: list[str] = []
     cursor = 0
     for block in _Finder(wanted).find(markup):
-        if block.tag != "pre":
+        if block.source is None:
             # The class says diagram and the tag says otherwise, so the engine
             # writes this block in a shape this package does not know how to
             # replace. Saying so is the point: the failure this warning exists
@@ -282,22 +309,34 @@ def apply(
                 " so nothing was prerendered"
             )
             continue
-        source = html.unescape(markup[block.payload_start : block.payload_end])
         try:
-            svg = _render(block.language, source, url, commands, cache, timeout)
+            svg = _render(block.language, block.source, url, commands, cache, timeout)
         except PrerenderError as error:
             report(f"{block.language}: {error}")
             continue
         pieces.append(markup[cursor : block.start])
-        pieces.append(
-            f'<div class="carve-diagram carve-diagram-{block.language}">{svg}</div>'
-        )
+        pieces.append(f"<div{_wrapper_attrs(block)}>{svg}</div>")
         cursor = block.end
 
     if not pieces:
         return markup
     pieces.append(markup[cursor:])
     return "".join(pieces)
+
+
+def _wrapper_attrs(block: _Block) -> str:
+    """The picture keeps what the author and the engine put on the block.
+
+    All but the class naming the language, which a client-side library looks for.
+    """
+    classes = ["carve-diagram", f"carve-diagram-{block.language}"]
+    rest = ""
+    for name, value in block.attrs:
+        if name == "class":
+            classes += [token for token in (value or "").split() if token != block.language]
+        else:
+            rest += f' {name}="{html.escape(value or "")}"'
+    return f' class="{html.escape(" ".join(classes))}"{rest}'
 
 
 def _print_warning(message: str) -> None:
@@ -313,16 +352,16 @@ def _render(
     timeout: int = TIMEOUT,
 ) -> str:
     command = commands.get(language)
-    key = _key(language, source, command or f"kroki:{url}")
+    key = _key(language, source, f"kroki:{url}" if command is None else command)
     if cache is not None:
         cached = _cached(cache / f"{key}.svg")
         if cached is not None:
             return cached
 
     svg = _clean(
-        _command(command, source, timeout)
-        if command
-        else _kroki(language, source, url, timeout)
+        _kroki(language, source, url, timeout)
+        if command is None
+        else _command(command, source, timeout)
     )
 
     if cache is not None:
@@ -370,25 +409,25 @@ def _kroki(language: str, source: str, url: str, timeout: int = TIMEOUT) -> str:
             f"no Kroki service renders {language}"
             f" (it renders: {', '.join(sorted(KROKI_LANGUAGES))})"
         )
-    request = urllib.request.Request(
-        f"{url.rstrip('/')}/{endpoint}/svg",
-        data=source.encode("utf-8"),
-        headers={
-            "Content-Type": "text/plain",
-            "Accept": "image/svg+xml",
-            # The default `Python-urllib/3.x` is turned away by the public
-            # instance's bot protection with a 403 that is an HTML page.
-            "User-Agent": _USER_AGENT,
-        },
-        method="POST",
-    )
     try:
+        request = urllib.request.Request(
+            f"{url.rstrip('/')}/{endpoint}/svg",
+            data=source.encode("utf-8"),
+            headers={
+                "Content-Type": "text/plain",
+                "Accept": "image/svg+xml",
+                # The default `Python-urllib/3.x` is turned away by the public
+                # instance's bot protection with a 403 that is an HTML page.
+                "User-Agent": _USER_AGENT,
+            },
+            method="POST",
+        )
         with urllib.request.urlopen(request, timeout=timeout) as response:
             body = response.read()
     except urllib.error.HTTPError as error:
         detail = error.read().decode("utf-8", "replace").strip()
         raise PrerenderError(f"{url} answered {error.code}: {detail[:200]}") from error
-    except (urllib.error.URLError, TimeoutError, OSError) as error:
+    except (OSError, ValueError, http.client.HTTPException) as error:
         raise PrerenderError(f"{url}: {error}") from error
 
     try:
