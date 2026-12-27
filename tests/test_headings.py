@@ -1,0 +1,122 @@
+"""Headings and sections after the Zensical host has rendered the generated page."""
+
+from __future__ import annotations
+
+import html
+import re
+
+import pytest
+
+from zensical_carve import render
+from zensical_carve.preprocess import convert
+
+markdown = pytest.importorskip("markdown")
+zensical_config = pytest.importorskip("zensical.config")
+
+_HEADING = re.compile(r"<h([1-6])\b[^>]*>(.*?)</h\1>", re.DOTALL)
+_HEADERLINK = re.compile(r'<a class="headerlink".*?</a>')
+
+
+@pytest.fixture
+def host(tmp_path):
+    """The page through Zensical's default Markdown extensions."""
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "zensical.toml").write_text('[project]\nsite_name = "t"\n', encoding="utf-8")
+    config = zensical_config.parse_config(str(tmp_path / "zensical.toml"))
+
+    def run(source: str, **options) -> str:
+        return markdown.markdown(
+            convert(source, **options).split("---\n", 2)[2],
+            extensions=config["markdown_extensions"],
+            extension_configs=config["mdx_configs"],
+        )
+
+    return run
+
+
+def _headings(rendered: str) -> list[tuple[str, str]]:
+    return [
+        (level, html.unescape(body))
+        for level, body in _HEADING.findall(_HEADERLINK.sub("", rendered))
+    ]
+
+
+@pytest.mark.parametrize(
+    "heading",
+    [
+        "C#",
+        r"\*word\*",
+        r"__init__.py and \_x\_ and snake_case",
+        "See `foo **bar**` and ``a ` b``",
+        ":smile:",
+        "A {.c}",
+        "1st (c) 1/2 (tm) c/o",
+        "C++ and D++ == a == ^b^ ~~c~~",
+        "https://e.com/a_b www.e.com me@e.com",
+        r"\\(x\\) back\\slash \[a](b) \[^1]",
+        "[l](https://e.com/a_b?q=`x`) *b* /i/ {=h=}",
+    ],
+)
+def test_heading_text_and_id_reach_the_reader_unchanged(host, heading):
+    source = f"# {heading}\n"
+    expected = render(source)
+    ident = re.search(r'<section id="([^"]*)"', expected).group(1)
+
+    out = host(source)
+
+    assert _headings(out) == _headings(expected)
+    assert f'id="{ident}"' in out
+    assert "headerlink" in out
+
+
+def test_an_ordinary_heading_stays_readable_in_the_generated_page():
+    assert "## What’s new: a-b, 1.2 & more?" in html.unescape(convert("## What's new: a-b, 1.2 & more?\n"))
+    assert "&#" not in convert("## What's new: snake_case, 1.2 + more?\n")
+
+
+@pytest.mark.parametrize(
+    "source", ["- # In *an* item\n", "::: note\n# Inside\n\ntext\n:::\n", "> # Q\n>\n> ## R\n"]
+)
+def test_a_heading_inside_a_container_is_a_heading(host, source):
+    out = host(source + "\n# After\n")
+
+    assert _headings(out) == _headings(render(source)) + [("1", "After")]
+    assert "{#" not in out
+    assert out.count("headerlink") == 1
+
+
+def test_a_heading_inside_a_raw_html_wrapper_is_a_heading(host):
+    source = "```=html\n<div>\n```\n\n# In\n\n```=html\n</div>\n```\n\n# After\n"
+
+    assert _headings(host(source, allow_raw_html=True)) == [("1", "In"), ("1", "After")]
+
+
+def test_heading_attributes_stay(host):
+    out = host('{#test .red lang=de title="a_b *c* {x}"}\n# Title\n')
+
+    tag = re.search(r"<h1[^>]*>", out).group(0)
+    assert 'id="test"' in tag
+    assert 'class="red"' in tag
+    assert 'lang="de"' in tag
+    assert 'title="a_b *c* {x}"' in html.unescape(tag)
+
+
+def test_an_id_markdown_would_change_keeps_its_html_heading(host):
+    out = host("{#_private_}\n# Title\n\n[t](#_private_)\n")
+
+    assert '<h1 id="_private_">Title</h1>' in out
+
+
+def test_the_footnote_section_keeps_its_role_and_label(host):
+    out = host("# T\n\nHello[^1]\n\n[^1]: note\n")
+
+    assert '<section role="doc-endnotes" aria-label="Footnotes">' in out
+    assert out.count("<section") == out.count("</section>") == 1
+
+
+def test_a_heading_shifted_past_level_six_keeps_its_anchor(host):
+    out = host("{#deep}\n###### Deep\n\n[see](#deep)\n\n# Next\n", heading_shift=1)
+
+    assert '<section id="deep">' in out
+    assert 'href="#deep"' in out
+    assert _headings(out) == [("2", "Next")]
