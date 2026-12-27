@@ -71,6 +71,18 @@ def test_a_diagram_with_tabs_still_reaches_its_custom_fence(tmp_path, language, 
         assert re.search(r'<pre[^>]* class="mermaid', rendered)
 
 
+def test_a_diagram_keeps_its_title_line_id_and_label(tmp_path):
+    out = _host(convert('{#1 title="Hello"}\n```mermaid\na --> b\n```\n'), tmp_path, fences=None)
+    assert re.search(r'<pre id="1" class="mermaid"', out)
+
+    out = _host(convert('{title="Hello"}\n```mermaid\na --> b\n```\n'), tmp_path, fences=None)
+    assert re.search(r'<pre class="mermaid"', out)
+
+    source = '{aria-label="A & B" role=img}\n```mermaid\na --> b\n```\n'
+    out = _host(convert(source), tmp_path, fences=None)
+    assert 'aria-label="A &amp; B"' in out and 'role="img"' in out
+
+
 def test_a_numeric_id_does_not_clash_with_the_line_anchors(tmp_path):
     page = convert("{#1 .line-numbers}\n```py\na\n```\n\n{.line-numbers}\n```py\nb\n```\n")
     ids = re.findall(r' id="([^"]*)"', _host(page, tmp_path))

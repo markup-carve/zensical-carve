@@ -112,7 +112,6 @@ def _attr_text(attrs: dict[str, str]) -> str:
     return "".join(f' {name}="{value}"' for name, value in attrs.items())
 
 
-@functools.lru_cache(maxsize=256)
 def _is_code(language: str) -> bool:
     """Whether the block is code to highlight rather than input for a fence of the site.
 
@@ -121,18 +120,16 @@ def _is_code(language: str) -> bool:
     """
     if not language or not _FENCE_LANGUAGE.fullmatch(language):
         return True
-    if language in KROKI_LANGUAGES:
-        return False
+    return language not in KROKI_LANGUAGES and _has_lexer(language)
+
+
+@functools.lru_cache(maxsize=256)
+def _has_lexer(language: str) -> bool:
     try:
         get_lexer_by_name(language)
     except ClassNotFound:
         return False
     return True
-
-
-def _fits_name(name: str) -> bool:
-    # A number would clash with the ones the theme gives its line anchors.
-    return bool(_FENCE_NAME.fullmatch(name)) and not name.isdigit()
 
 
 def _markdown_code(pre_attrs: dict[str, str], code_attrs: dict[str, str], body: str) -> str:
@@ -160,20 +157,19 @@ def _markdown_code(pre_attrs: dict[str, str], code_attrs: dict[str, str], body: 
         highlight = ""
 
     source = html.unescape(body).removesuffix("\n")
+    is_code = _is_code(language)
     fit_title = "" if re.search(r'["\n\t]', title) else title
-    fit_ident = ident if _fits_name(ident) else ""
+    fit_ident = ident if _FENCE_NAME.fullmatch(ident) else ""
     fit_classes = [name for name in classes if _FENCE_NAME.fullmatch(name)]
-    fit_others = {
-        name: value
-        for name, value in others.items()
-        if name.startswith("data-") and not re.search(r"[\n\t]", value)
-    }
-    if not _is_code(language):
+    fit_others = {name: value for name, value in others.items() if not re.search(r"[\n\t]", value)}
+    if not is_code:
         title, ident, classes, others = fit_title, fit_ident, fit_classes, fit_others
     elif (
         "\t" in source
         or (source and _BLANK_EDGE.search(source + "\n"))
         or not _FENCE_LANGUAGE.fullmatch(language)
+        or ident.isdigit()  # the theme numbers its line anchors the same way
+        or not all(name.startswith("data-") for name in others)
         or (title, ident, classes, others) != (fit_title, fit_ident, fit_classes, fit_others)
     ):
         extra = {**({"id": pre_attrs["id"]} if ident else {}), **others}
@@ -192,7 +188,7 @@ def _markdown_code(pre_attrs: dict[str, str], code_attrs: dict[str, str], body: 
     fence = "`" * max(3, longest + 1)
 
     head = fence + language
-    if ident or classes or others:
+    if ident or classes or others or (options and not is_code):
         names = [f"#{ident}"] if ident else []
         names += [f".{name}" for name in classes]
         inner = " ".join([*names, *options]) + _attr_text(others)
@@ -224,11 +220,12 @@ def _highlighted(
     for part in highlight.split(",") if highlight else ():
         ends = [int(value) for value in part.split("-")]
         lines.extend(range(ends[0], min(ends[-1], count) + 1))
-    highlighter = Highlight(None, pygments_lang_class=True)
-    highlighter.stripnl = False  # no argument in older releases of the package
-    block = highlighter.highlight(
+    language = language if language and _has_lexer(language) else "text"
+    # The way to keep blank edges that every supported release of the package has.
+    keep = [{"name": language, "lang": language, "options": {"stripnl": False}}]
+    block = Highlight(None, pygments_lang_class=True, extend_pygments_lang=keep).highlight(
         source + "\n",
-        language or "text",
+        language,
         title=title or None,
         linestart=first_line,
         hl_lines=lines,
