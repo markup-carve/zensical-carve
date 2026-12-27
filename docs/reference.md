@@ -79,6 +79,10 @@ with the container gone - so converting the whole page would trade this set of
 flaws for a worse one. Admonitions, definition lists, tables with captions and
 every inline mark keep their fidelity.
 
+A heading inside a list item, a quote, an admonition or another container also
+stays HTML, because Python-Markdown reads no Markdown there. It is a heading on
+the page, but not an entry in the table of contents.
+
 A `{.diff}` code block is the one exception among code blocks. Its per-line
 `+`/`-`/space markers cannot survive a Markdown fence, so it stays HTML: each
 line becomes a `<span class="line diff add|remove">` with a
