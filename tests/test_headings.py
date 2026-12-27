@@ -141,3 +141,27 @@ def test_a_section_in_a_comment_does_not_swallow_the_headings(host):
 
     assert "headerlink" in out
     assert "<!-- <section> <h2>x</h2> -->" in out
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "<style-switcher></style-switcher>\n\n<style>a {}</style>",
+        '<p data-template="<!-- x">a</p>\n\n<p data-end="-->">b</p>',
+    ],
+)
+def test_markup_in_a_raw_block_does_not_hide_a_later_heading(host, raw):
+    first, last = raw.split("\n\n")
+    source = f"```=html\n{first}\n```\n\n# Between\n\n```=html\n{last}\n```\n"
+
+    assert "headerlink" in host(source, allow_raw_html=True)
+
+
+def test_a_container_with_a_comment_in_an_attribute_is_a_container(host):
+    raw = '```=html\n<div data-t="<!-- x -->"><h2>Inside</h2></div>\n```\n'
+
+    assert _headings(host(raw, allow_raw_html=True)) == [("2", "Inside")]
+
+
+def test_an_underscore_in_an_attribute_name_does_not_pair_with_the_id(host):
+    assert '<h1 id="_foo" data-key_="x">Title</h1>' in host("{#_foo data-key_=x}\n# Title\n")

@@ -170,7 +170,7 @@ def _markdown_heading(level: int, text: str, attrs: dict[str, str]) -> str | Non
     if not text or not all(map(_ATTR_NAME.fullmatch, names)):
         return None
     # One underscore at the edge of a name is harmless, two would make emphasis.
-    read = [match.group(0) for match in _INLINE.finditer(" ".join(names))]
+    read = [match.group(0) for match in _INLINE.finditer(" ".join([*names, *attrs]))]
     if read and (len(read) > 1 or read[0].strip("_")):
         return None
     if any("\n" in value for value in attrs.values()):
@@ -432,16 +432,20 @@ def adapt(carve_html: str) -> str:
     pattern = re.compile(
         "|".join(
             (
-                r"(?P<opaque><!--.*?-->|<(?P<opaque_tag>script|style)\b.*?</(?P=opaque_tag)\s*>)",
+                r"(?P<opaque><!--.*?-->|<(?P<opaque_tag>script|style)(?=[\s>]).*?</(?P=opaque_tag)\s*>)",
                 r"(?P<section><section\b[^>]*>)",
                 r"(?P<section_end></section>)",
                 _HEADING.pattern,
                 _CODE.pattern,
+                # Any other tag is one step, so nothing inside its quotes is read.
+                r"""(?P<other></?[a-zA-Z](?:[^>"']|"[^"]*"|'[^']*')*>)""",
             )
         ),
         re.DOTALL,
     )
     for match in pattern.finditer(out):
+        if match.group("other"):
+            continue
         before = out[position : match.start()]
         pending.append(before)
         position = match.end()
