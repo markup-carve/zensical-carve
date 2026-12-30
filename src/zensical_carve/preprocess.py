@@ -38,7 +38,8 @@ from typing import Iterable, Mapping, Sequence
 
 import yaml
 
-from . import CarveError, config, lint, prerender as prerender_module, render, symbols as symbol_module
+from . import CarveError, config, hidden_rules, lint, render
+from . import prerender as prerender_module, symbols as symbol_module
 from .config import ConfigError, Settings
 from .theme import adapt
 
@@ -780,6 +781,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         except CarveError as error:
             print(f"zensical-carve: lint-rules: {error}", file=sys.stderr)
             return 2
+        for rule in hidden_rules(settings.lint_rules):
+            print(
+                f"zensical-carve: lint-rules: {rule} is no lint rule of the engine;"
+                " only findings with exactly this code are left out",
+                file=sys.stderr,
+            )
 
     missing_attr_list = False
     site_strict = False

@@ -269,12 +269,17 @@ alignment such as `|=>` (write `|={>}`).
 
 `--lint-rule heading-marker-mixed` turns one on for a single run, and
 `--lint-rule heading-marker-mixed=off` turns it off; a flag beats the file for
-the rule it names. A rule name the engine does not know stops the run with
+the rule it names. Turning on a rule the engine does not know stops the run with
 exit 2 before any page is read:
 
 ```
 zensical-carve: lint-rules: Carve refused the document: option rules: unknown rule heading-markers
 ```
+
+Turning one off leaves out the findings with that code. That also hides a parser
+message such as `include-not-found`. When the installed engine does not take the
+name as a lint rule, the run prints a line with it, so a misspelled name is
+visible.
 
 `caption-looking-paragraph` flags a paragraph beside an image or table that
 reads like a caption and should be a `^` caption line. It is on by default in

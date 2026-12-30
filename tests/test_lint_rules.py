@@ -91,3 +91,23 @@ def test_an_include_rule_turned_off_is_not_a_finding(tmp_path, monkeypatch):
     _docs(tmp_path, "{{ missing.txt }}\n")
     assert main(["lint", "--includes"]) == 1
     assert main(["lint", "--includes", "--lint-rule", "include-not-found=off"]) == 0
+
+
+@pytest.mark.parametrize("command", ["lint", "prepare"])
+def test_a_name_the_engine_cannot_turn_off_is_named(tmp_path, monkeypatch, capsys, command):
+    monkeypatch.chdir(tmp_path)
+    _docs(tmp_path, "# T\n", 'lint-rules = { no-such-rule = "off", plus-attach = "off" }\n')
+    assert main([command]) == 0
+    err = capsys.readouterr().err
+    assert "no-such-rule is no lint rule of the engine" in err
+    assert "plus-attach" not in err
+
+
+def test_a_hidden_code_leaves_the_other_rules_in_place(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    _docs(tmp_path, MIXED + "\n{{ missing.txt }}\n")
+    flags = ["--lint-rule", "include-not-found=off", "--lint-rule", "heading-marker-mixed"]
+    assert main(["lint", "--includes", *flags]) == 1
+    err = capsys.readouterr().err
+    assert "heading-marker-mixed" in err
+    assert ": include-not-found:" not in err
