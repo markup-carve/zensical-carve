@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## 0.2.4 - 2026-12-31
+
+Whole Carve pages keep their code blocks and headings as written, and handwritten pages are safe from `prepare` and `clean`.
+
+### Fixes
+
+- `prepare` and `clean` no longer replace or delete a handwritten page that only mentions the marker of a generated page. `clean` keeps a generated page that was edited or renamed or has lost its `.crv`, and names it. Pages from 0.2.3 or earlier stay until `prepare` has written them again (#82).
+- Front matter written as `{title: T}`, indented, or closed by `...` no longer breaks the build, and a byte order mark no longer hides it. A page that is not UTF-8 no longer stops the run (#82).
+- An empty `prerender-command` is a configuration error. It used to send the diagram to the configured Kroki service (#83).
+- Vega-Lite and Chart blocks listed in `prerender` are drawn, and a picture keeps the id, classes and label of its block. A malformed `prerender-url` gives a warning instead of a traceback (#83).
+- Code blocks on a whole page keep their tabs, blank lines, id, classes and other attributes. A `carve` example shows its source also when the site registers the `carve` fence; its class is now `language-crv` (#84).
+- Headings in list items, quotes and admonitions are headings instead of literal Markdown, but no entries in the table of contents. Heading text such as `C#` or a literal asterisk stays as written, and the footnote section keeps its role and label (#85).
+- A Carve block that repeats an id of its Markdown page gets a prefix such as `carve-2-` on its ids and links, so footnotes lead to the right note. A link from another page to such a repeated id needs the prefix (#86).
+- With carve-lang 0.2.3 or earlier, a block that repeats an id renders without the prefix when an extension has options, and the build says so (#89).
+- A block Carve refuses is shown as its source, and the build prints the reason (#86).
+- `prepare --lint` reports include directives again when includes are off, and emoji aliases such as `:email:` work (#86).
+- PyYAML is a declared dependency (#87).
+
+### Improvements
+
+- `lint-rules` can hide a parser code such as `include-not-found` also on an engine that takes lint rules only. A misspelled rule that is turned off prints a line instead of stopping the run (#89).
+- Pages with many code blocks and lint runs on large files take linear time (#84, #86).
+
 ## 0.2.3 - 2026-12-19
 
 Zensical pages render through carve-lang 0.2.3, and fences highlight with pygments-carve 0.2.2.

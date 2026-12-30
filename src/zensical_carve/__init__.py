@@ -32,7 +32,7 @@ from urllib.parse import unquote
 
 __all__ = ["__version__", "CarveError", "fence", "lint", "render"]
 
-__version__ = "0.2.3"
+__version__ = "0.2.4"
 
 
 class CarveError(RuntimeError):
