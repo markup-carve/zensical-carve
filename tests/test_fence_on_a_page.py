@@ -197,3 +197,31 @@ def test_the_documented_registration_activates_the_fence(tmp_path, page):
     options = zensical_config.parse_config(str(config))["mdx_configs"]["pymdownx.superfences"]
 
     assert zensical_carve.fence in [entry["format"] for entry in options["custom_fences"]]
+
+
+def test_a_repeated_id_with_extension_options_still_renders():
+    # carve-lang before 0.2.4 refuses an id prefix once an extension has options.
+    Path("zensical.toml").write_text(
+        '[tool.zensical-carve]\nextensions = [{ heading-permalinks = { symbol = "#" } }]\n',
+        encoding="utf-8",
+    )
+    html = _markdown().convert(TWO_NOTES)
+    assert '<pre class="carve">' not in html
+    assert html.count('role="doc-endnotes"') == 2
+
+
+def test_an_engine_without_the_prefix_keeps_the_block_and_says_so(monkeypatch, capsys):
+    engine = zensical_carve.render
+
+    def refuse(source, *, id_prefix="", **options):
+        if id_prefix:
+            raise zensical_carve.CarveError("no prefix here")
+        return engine(source, **options)
+
+    monkeypatch.setattr(zensical_carve, "render", refuse)
+    zensical_carve._note_repeated_ids.cache_clear()
+    html = _markdown().convert(TWO_NOTES + "\n```carve\nC[^c]\n\n[^c]: third\n```\n")
+    zensical_carve._note_repeated_ids.cache_clear()
+    assert '<pre class="carve">' not in html
+    assert _ids(html).count("fn1") == 3
+    assert capsys.readouterr().err.count("no prefix here") == 1

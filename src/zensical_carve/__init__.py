@@ -241,8 +241,9 @@ def lint(
     names = engine_extensions(extensions)
     if names:
         options["extensions"] = names
-    if rules:
-        options["rules"] = dict(rules)
+    hidden = hidden_rules(rules)
+    if known := {rule: state for rule, state in (rules or {}).items() if rule not in hidden}:
+        options["rules"] = known
     included = include_root is not None and source_path is not None
     if included:
         options["includes"] = {"root": include_root, "file": source_path}
@@ -250,8 +251,8 @@ def lint(
         diagnostics = carve.lint(source, options)["diagnostics"]
     except Exception as error:
         raise CarveError(f"Carve refused the document: {error}") from error
-    # The engine accepts `off` for a parse-channel code such as
-    # include-not-found but still reports it, so drop it here.
+    # The engine reports a parse-channel code such as include-not-found
+    # whatever the rules say, so drop it here.
     disabled = {rule for rule, state in (rules or {}).items() if state == "off"}
     positions = {source_path: _Positions(source.encode("utf-8"))}
     findings = []
@@ -268,6 +269,27 @@ def lint(
             finding["file"] = origin
         findings.append(finding)
     return findings
+
+
+def hidden_rules(rules: Mapping[str, str] | None) -> list[str]:
+    """The codes turned ``off`` that the engine takes as no rule.
+
+    Since 0.2.4 the engine takes lint codes only, so a parse code such as
+    ``include-not-found`` can be hidden here but not turned off there. It
+    names no code list, so a misspelled rule ends up here too.
+    """
+    return [rule for rule, state in (rules or {}).items() if state == "off" and not _is_rule(rule)]
+
+
+@functools.lru_cache(maxsize=None)
+def _is_rule(name: str) -> bool:
+    import carve
+
+    try:
+        carve.lint("", {"rules": {name: "off"}})
+    except carve.CarveError:
+        return False
+    return True
 
 
 class _Positions:
@@ -373,7 +395,11 @@ def _render_fence(source: str, md: Any) -> str:
     page = _PageIds.of(md)
     if page is not None:
         if prefix := page.prefix(markup, getattr(md, "lines", ())):
-            markup = page.restore_links(render_with(id_prefix=prefix), markup)
+            try:
+                markup = page.restore_links(render_with(id_prefix=prefix), markup)
+            except CarveError as error:
+                # carve-lang before 0.2.4 takes no prefix while an extension has options.
+                _note_repeated_ids(str(error))
         page.claim(markup)
     if prerender_options is not None:
         from . import prerender
@@ -479,6 +505,16 @@ def _note_fence_includes() -> None:
     print(
         "zensical-carve: a carve fence has no source file, so `{{ path }}`"
         " stays literal inside one; whole pages still expand",
+        file=sys.stderr,
+    )
+
+
+@functools.lru_cache(maxsize=1)
+def _note_repeated_ids(reason: str) -> None:
+    """Said once per process, not once per block."""
+    print(
+        "zensical-carve: a carve fence repeats an id of its page, so links to that"
+        f" id lead to the first one; the engine took no prefix: {reason}",
         file=sys.stderr,
     )
 
