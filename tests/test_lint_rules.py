@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -57,7 +58,8 @@ def test_an_unknown_rule_stops_before_any_page(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     docs = _docs(tmp_path, MIXED, "lint-rules = { no-such-rule = true }\n")
     assert main(["prepare"]) == 2
-    assert "unknown rule no-such-rule" in capsys.readouterr().err
+    # carve-lang 0.2.4 says "invalid", older versions say "unknown".
+    assert re.search(r"option rules: (invalid|unknown) rule no-such-rule", capsys.readouterr().err)
     assert not (docs / "page.md").exists()
 
 

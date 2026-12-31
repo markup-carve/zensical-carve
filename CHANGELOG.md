@@ -27,6 +27,7 @@ Whole Carve pages keep their code blocks and headings as written, and handwritte
 
 ### Improvements
 
+- With carve-lang 0.2.4, lint reports a Markdown `|---|` line in a table, which stops a `--strict` build. Mark the header cells with `|=` and delete the line (#90).
 - `lint-rules` can hide a parser code such as `include-not-found` also on an engine that takes lint rules only. A misspelled rule that is turned off prints a line instead of stopping the run (#89).
 - Pages with many code blocks and lint runs on large files take linear time (#84, #86).
 
