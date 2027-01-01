@@ -312,3 +312,17 @@ def test_broken_links_are_reported_in_source_order(tmp_path):
     source = "[a][r]\n\n[b](gone2.crv)\n\n[r]: gone.crv\n\n[c](gone3.crv)\n"
     outcome = _prepare(tmp_path, {"docs/index.crv": source})
     assert [finding.split(":")[1] for finding in outcome.findings] == ["3", "5", "7"]
+
+
+def test_only_a_page_that_is_built_can_be_linked(tmp_path):
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "elsewhere" / "target.crv").write_text("x\n", encoding="utf-8")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "pages").symlink_to(tmp_path / "elsewhere")
+    (tmp_path / "docs" / "one.crv").symlink_to(tmp_path / "elsewhere" / "target.crv")
+    outcome = _prepare(tmp_path, {"docs/index.crv": "[x](pages/target.crv) [y](one.crv)\n"})
+    assert not (tmp_path / "elsewhere" / "target.md").exists()
+    assert _hrefs(tmp_path) == ["pages/target.crv", "one.md"]
+    assert [f.partition(": ")[2] for f in outcome.findings] == [
+        "broken-link: 'pages/target.crv' is no Carve page of the docs folder"
+    ]
