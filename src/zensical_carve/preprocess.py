@@ -732,14 +732,22 @@ _SiteLoader.add_constructor("!ENV", _environment)
 _SiteLoader.add_constructor(None, lambda loader, node: None)
 
 
-def _yaml_site(path: Path) -> dict[str, object]:
-    """A YAML site config over the one it names in ``INHERIT``."""
+def _yaml_site(path: Path, heirs: tuple[str, ...] = ()) -> dict[str, object]:
+    """A YAML site config over the one it names in ``INHERIT``.
+
+    ``heirs`` are the real paths of the configs that led here.
+    """
+    real = os.path.realpath(path)
+    if real in heirs:
+        raise ConfigError(f"INHERIT leads back to {path}")
     with path.open("rb") as handle:
         site = yaml.load(handle, Loader=_SiteLoader)
     if not isinstance(site, dict):
         return {}
     parent = site.pop("INHERIT", None)
-    return site if parent is None else _merged(_yaml_site(path.parent / str(parent)), site)
+    if parent is None:
+        return site
+    return _merged(_yaml_site(path.parent / str(parent), (*heirs, real)), site)
 
 
 def _merged(parent: dict[str, object], child: dict[str, object]) -> dict[str, object]:
@@ -894,7 +902,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             report_links = _reports_links(args)
             if not settings.raw_html and any(docs_dir.rglob("*.crv")):
                 missing_attr_list = _missing_attr_list(args)
-        except (OSError, config.tomllib.TOMLDecodeError, yaml.YAMLError) as error:
+        except (ConfigError, OSError, config.tomllib.TOMLDecodeError, yaml.YAMLError) as error:
             print(f"zensical-carve: site config: {error}", file=sys.stderr)
             return 2
         if missing_attr_list:
