@@ -234,7 +234,9 @@ def convert(
                     source_path=_identity(source_path, include_root),
                 )
                 changed = links.rewrite_parsed(html, tree)
-            html = render_with(transform=links.rewrite) if changed is None else changed
+            if changed is None:
+                changed = render_with(transform=functools.partial(links.rewrite, markup=html))
+            html = changed
         except CarveError as error:
             # An older carve-lang takes no transform on a deeply nested page.
             print(
