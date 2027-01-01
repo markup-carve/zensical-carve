@@ -703,10 +703,53 @@ def _resolve(args: argparse.Namespace) -> Settings:
     )
 
 
+class _SiteLoader(yaml.SafeLoader):
+    """Reads what a YAML site config may hold, without importing anything it names."""
+
+
+def _environment(loader: yaml.SafeLoader, node: yaml.Node) -> object:
+    """``!ENV NAME`` or ``!ENV [NAME, ..., default]``, typed as if written in the file."""
+    names = node.value if isinstance(node, yaml.SequenceNode) else [node]
+    default = names.pop() if len(names) > 1 else None
+    for name in names:
+        value = os.environ.get(str(name.value))
+        if value is not None:
+            tag = loader.resolve(yaml.ScalarNode, value, (True, False))
+            return loader.construct_object(yaml.ScalarNode(tag, value))
+    return None if default is None else loader.construct_object(default)
+
+
+_SiteLoader.add_constructor("!ENV", _environment)
+# Any other tag, such as `!!python/name:`, which none of the settings read here has.
+_SiteLoader.add_constructor(None, lambda loader, node: None)
+
+
+def _yaml_site(path: Path) -> dict[str, object]:
+    """A YAML site config over the one it names in ``INHERIT``."""
+    with path.open("rb") as handle:
+        site = yaml.load(handle, Loader=_SiteLoader)
+    if not isinstance(site, dict):
+        return {}
+    parent = site.pop("INHERIT", None)
+    return site if parent is None else _merged(_yaml_site(path.parent / str(parent)), site)
+
+
+def _merged(parent: dict[str, object], child: dict[str, object]) -> dict[str, object]:
+    """Mappings are merged; any other value of ``child`` replaces the one of ``parent``."""
+    merged = dict(parent)
+    for key, value in child.items():
+        below = merged.get(key)
+        if isinstance(below, dict) and isinstance(value, dict):
+            value = _merged(below, value)
+        merged[key] = value
+    return merged
+
+
 def _site_project(args: argparse.Namespace) -> dict[str, object]:
-    """Read the active TOML site's project table, if one is selected."""
+    """Read the settings of the active site, from the file Zensical selects."""
     rest = [item for item in getattr(args, "rest", []) if item != "--"]
-    site_config = Path("zensical.toml")
+    names = ("zensical.toml", "mkdocs.yml", "mkdocs.yaml")
+    site_config = next((path for path in map(Path, names) if path.exists()), Path(names[0]))
     for index, item in enumerate(rest):
         if item in ("-f", "--config-file") and index + 1 < len(rest):
             site_config = Path(rest[index + 1])
@@ -714,10 +757,10 @@ def _site_project(args: argparse.Namespace) -> dict[str, object]:
             site_config = Path(item.split("=", 1)[1])
         elif item.startswith("-f") and len(item) > 2:
             site_config = Path(item[2:])
-    if site_config.suffix.lower() not in (".toml",):
-        return {}
     if not site_config.is_file():
         return {}
+    if site_config.suffix.lower() != ".toml":
+        return _yaml_site(site_config)
     with site_config.open("rb") as handle:
         site = config.tomllib.load(handle)
     project = site.get("project", site)
@@ -843,7 +886,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             report_links = _reports_links(args)
             if not settings.raw_html and any(docs_dir.rglob("*.crv")):
                 missing_attr_list = _missing_attr_list(args)
-        except (OSError, config.tomllib.TOMLDecodeError) as error:
+        except (OSError, config.tomllib.TOMLDecodeError, yaml.YAMLError) as error:
             print(f"zensical-carve: site config: {error}", file=sys.stderr)
             return 2
         if missing_attr_list:

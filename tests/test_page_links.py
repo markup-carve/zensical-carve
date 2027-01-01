@@ -326,3 +326,58 @@ def test_only_a_page_that_is_built_can_be_linked(tmp_path):
     assert [f.partition(": ")[2] for f in outcome.findings] == [
         "broken-link: 'pages/target.crv' is no Carve page of the docs folder"
     ]
+
+
+def _yaml_site(tmp_path: Path, name: str, config: str) -> None:
+    (tmp_path / "docs").mkdir(exist_ok=True)
+    (tmp_path / "docs" / "index.crv").write_text("[x](gone.crv)\n", encoding="utf-8")
+    (tmp_path / name).parent.mkdir(exist_ok=True)
+    (tmp_path / name).write_text(f"site_name: T\n{config}", encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "name,rest",
+    [
+        ("mkdocs.yml", []),
+        ("mkdocs.yaml", []),
+        ("site.yml", ["-f", "site.yml"]),
+        ("site.cfg", ["--config-file=site.cfg"]),
+    ],
+)
+def test_the_validation_setting_of_a_yaml_site_applies(tmp_path, name, rest):
+    _yaml_site(tmp_path, name, "validation:\n  links:\n    not_found: warn\n")
+    assert _build(tmp_path, "--strict", *rest).returncode == 1
+    _yaml_site(tmp_path, name, "validation:\n  links:\n    not_found: ignore\n")
+    result = _build(tmp_path, "--strict", *rest)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "broken-link" not in result.stderr
+
+
+def test_a_yaml_site_is_read_as_zensical_reads_it(tmp_path, monkeypatch):
+    config = (
+        "INHERIT: base.yml\nvalidation:\n  not_found: !ENV [CARVE_TEST_LINKS, ignore]\n"
+        "markdown_extensions:\n  - attr_list\n  - pymdownx.emoji:\n"
+        "      emoji_index: !!python/name:zensical.extensions.emoji.twemoji\n"
+    )
+    _yaml_site(tmp_path, "base.yml", "strict: true\nvalidation:\n  anchors: ignore\n  not_found: warn\n")
+    _yaml_site(tmp_path, "mkdocs.yml", config)
+    monkeypatch.delenv("CARVE_TEST_LINKS", raising=False)
+    result = _build(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    monkeypatch.setenv("CARVE_TEST_LINKS", "warn")
+    result = _build(tmp_path)
+    assert result.returncode == 1
+    assert "gone.crv" in result.stderr
+
+
+def test_zensical_toml_wins_over_a_yaml_site(tmp_path):
+    _yaml_site(tmp_path, "mkdocs.yml", "validation: false\n")
+    _site(tmp_path, "", {})
+    assert _build(tmp_path, "--strict").returncode == 1
+
+
+def test_a_broken_yaml_site_is_named(tmp_path):
+    _yaml_site(tmp_path, "mkdocs.yml", "a: [\n")
+    result = _build(tmp_path)
+    assert result.returncode == 2
+    assert "zensical-carve: site config: " in result.stderr
