@@ -14,6 +14,8 @@ from __future__ import annotations
 import html
 import os
 import re
+from collections import ChainMap
+from itertools import count
 from pathlib import Path
 from typing import Any, Iterator
 from urllib.parse import quote, unquote
@@ -24,6 +26,15 @@ _ABSOLUTE = re.compile(r"/|[a-zA-Z][a-zA-Z0-9+.-]*:")
 _URL = re.compile(r"(?P<path>[^?#]*)(?P<rest>.*)", re.DOTALL)
 _CARVE_HREF = re.compile(r'href="[^"]*(?:\.|%2[eE])crv')
 _ANCHOR = re.compile(r'(?P<before><a(?: [^\s=>"]+(?:="[^"]*")?)*? href=")(?P<href>[^"]*)(?=")')
+
+_NO_NODES = frozenset({"attrs", "data", "pos", "props"})
+"""The fields of a node that hold no other nodes."""
+
+_Holder = tuple[int, dict[str, Any], "str | None"]
+"""What holds a destination: its place in source order, the node, and its included file."""
+
+_Scope = ChainMap[str, _Holder]
+"""The link definitions of a file, then those of the files that include it."""
 
 
 class PageLinks:
@@ -60,21 +71,16 @@ class PageLinks:
 
         ``None`` if one destination leads to two pages, from two files.
         """
-        self.broken.clear()
         found: dict[str, str] = {}
-        for node, origin in _destinations(tree):
-            href = node.get("href") or ""
-            target = self._target(node, origin)
-            if found.setdefault(href, target) != target:
+        for link, _, target in self._targets(tree):
+            if found.setdefault(link["href"], target) != target:
                 return None
         return _replace(markup, found)
 
     def rewrite(self, tree: dict[str, Any]) -> dict[str, Any]:
         """Change ``tree`` in place; the signature is the engine's document transform."""
-        self.broken.clear()
-        for node, origin in _destinations(tree):
-            if node.get("href"):
-                node["href"] = self._target(node, origin)
+        for _, holder, target in self._targets(tree):
+            holder["href"] = target
         _declare(tree)
         return tree
 
@@ -93,20 +99,25 @@ class PageLinks:
         page = Path(os.path.relpath(target, self._folder)).with_suffix(".md")
         return quote(page.as_posix()) + match["rest"]
 
-    def _target(self, node: dict[str, Any], origin: str | None) -> str:
-        """The new destination of ``node``; a broken one stays and is reported."""
-        href: str = node.get("href") or ""
-        target = self._resolve(href, origin)
-        if target is not None:
-            return target
-        pos = node.get("pos")
-        where = f"{origin}:" if origin else ""
-        where += f"{pos['startLine']}:{pos['startColumn']}:" if pos else ""
-        self.broken.append(
-            f"{self._page}:{' ' if origin else ''}{where}"
-            f" broken-link: '{href}' is no Carve page of the docs folder"
-        )
-        return href
+    def _targets(self, tree: dict[str, Any]) -> list[tuple[dict[str, Any], dict[str, Any], str]]:
+        """Each link, what holds its destination, and the new destination.
+
+        A broken link keeps its own and is reported once where that stands.
+        """
+        targets = []
+        broken: dict[str, None] = {}
+        for link, (_, holder, origin) in _links(tree):
+            href: str = holder["href"]
+            target = self._resolve(href, origin)
+            if target is None:
+                pos = holder.get("pos")
+                where = f"{origin}:" if origin else ""
+                where += f"{pos['startLine']}:{pos['startColumn']}:" if pos else ""
+                message = f"broken-link: '{href}' is no Carve page of the docs folder"
+                broken.setdefault(f"{self._page}:{' ' if origin else ''}{where} {message}")
+            targets.append((link, holder, href if target is None else target))
+        self.broken[:] = broken
+        return targets
 
     def _base(self, origin: str | None) -> str:
         """The folder a path in the file ``origin`` starts at."""
@@ -127,21 +138,37 @@ def _replace(markup: str, targets: dict[str, str]) -> str:
     return _ANCHOR.sub(change, markup)
 
 
-def _destinations(tree: dict[str, Any]) -> list[tuple[dict[str, Any], str | None]]:
-    """What holds the destination of a link, in source order, with its included file.
+def _links(tree: dict[str, Any]) -> list[tuple[dict[str, Any], _Holder]]:
+    """The links of ``tree``, each with what holds its destination, in the order of that.
 
-    For a reference that is its definition: the engine reads the destination
-    there, and the path starts at the file the definition is in.
+    For a reference that is its definition: the first one of its key in its own
+    file, then in each file further out (C2-B-085 and C2-N-054 of the Carve
+    spec). The path starts at the file the definition is in.
     """
-    nodes = list(_nodes(tree))
-    links = [(node, origin) for node, origin in nodes if node["type"] == "link"]
-    used = {node.get("href") for node, _ in links if "key" in node}
-    return [
-        (node, origin)
-        for node, origin in nodes
-        if (node["type"] == "link" and "key" not in node)
-        or (node["type"] == "link_reference_definition" and node.get("href") in used)
-    ]
+    found: list[tuple[_Holder, _Scope]] = []
+    stack: list[tuple[Any, str | None, _Scope]] = [(tree, None, ChainMap())]
+    for index in count():
+        if not stack:
+            break
+        node, origin, scope = stack.pop()
+        if isinstance(node, list):
+            stack.extend((child, origin, scope) for child in reversed(node))
+        if not isinstance(node, dict):
+            continue
+        if node.get("pos"):
+            origin = node["pos"].get("file")
+        kind = node.get("type")
+        if kind == "include":
+            scope = scope.new_child()
+        elif kind == "link_reference_definition":
+            scope.maps[0].setdefault(node["key"], (index, node, origin))
+        elif kind == "link" and node.get("href"):
+            found.append(((index, node, origin), scope))
+        for name, value in reversed(node.items()):
+            if name not in _NO_NODES:
+                stack.append((value, origin, scope))
+    links = [(own[1], scope.get(own[1].get("key", ""), own)) for own, scope in found]
+    return sorted(links, key=lambda link: link[1][0])
 
 
 def _declare(tree: dict[str, Any]) -> None:
@@ -181,5 +208,5 @@ def _nodes(tree: dict[str, Any]) -> Iterator[tuple[dict[str, Any], str | None]]:
         if "type" in node:
             yield node, origin
         for name, value in reversed(node.items()):
-            if name not in ("attrs", "data", "pos", "props"):
+            if name not in _NO_NODES:
                 stack.append((value, origin))
