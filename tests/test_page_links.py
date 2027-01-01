@@ -1,0 +1,284 @@
+"""Links from one Carve page to another lead to the page Zensical builds."""
+
+from __future__ import annotations
+
+import posixpath
+import re
+import subprocess
+import sys
+from pathlib import Path
+from urllib.parse import unquote
+
+import pytest
+
+from zensical_carve import parse, preprocess, render
+from zensical_carve.links import PageLinks
+
+
+def _prepare(tmp_path: Path, files: dict[str, str], **options) -> preprocess.Outcome:
+    for name, text in files.items():
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    outcome = preprocess.convert_tree(tmp_path / "docs", **options)
+    assert outcome.failed == []
+    return outcome
+
+
+def _hrefs(tmp_path: Path, page: str = "index.md") -> list[str]:
+    return re.findall(r'<a href="([^"]*)"', (tmp_path / "docs" / page).read_text(encoding="utf-8"))
+
+
+OTHERS = {
+    "docs/guide.crv": "# Guide\n\n## Part\n",
+    "docs/a b.crv": "x\n",
+    "docs/a#b&c.crv": "x\n",
+    "docs/ü.crv": "x\n",
+    "docs/sub/page.crv": "x\n",
+}
+
+
+@pytest.mark.parametrize(
+    "url,expected",
+    [
+        ("guide.crv", "guide.md"),
+        ("./guide.crv", "guide.md"),
+        ("sub/../guide.crv", "guide.md"),
+        ("sub/page.crv", "sub/page.md"),
+        ("guide.crv#Part", "guide.md#Part"),
+        ("guide.crv?a=1&b=2#Part", "guide.md?a=1&amp;b=2#Part"),
+        ("guide.crv#x.crv", "guide.md#x.crv"),
+        ("a%20b.crv", "a%20b.md"),
+        ("a%23b%26c.crv", "a%23b%26c.md"),
+        ("ü.crv", "%C3%BC.md"),
+        ("%C3%BC.crv", "%C3%BC.md"),
+        ("guide%2Ecrv", "guide.md"),
+        ("../docs/guide.crv", "guide.md"),
+        ("index.crv", "index.md"),
+    ],
+)
+def test_a_link_to_a_carve_page_names_the_generated_page(tmp_path, url, expected):
+    outcome = _prepare(tmp_path, {**OTHERS, "docs/index.crv": f"[x]({url})\n"})
+    assert _hrefs(tmp_path) == [expected]
+    assert outcome.findings == []
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://example.com/guide.crv",
+        "//example.com/guide.crv",
+        "mailto:a@example.com?subject=guide.crv",
+        "/guide.crv",
+        "#guide.crv",
+        "?x=guide.crv",
+        "guide.md",
+        "sub/",
+        "sub",
+        "guide.crv/",
+        "http://[x",
+    ],
+)
+def test_any_other_link_stays(tmp_path, url):
+    outcome = _prepare(tmp_path, {**OTHERS, "docs/index.crv": f"[x]({url})\n"})
+    assert _hrefs(tmp_path) == [url]
+    assert outcome.findings == []
+
+
+def test_every_kind_of_link_is_rewritten(tmp_path):
+    source = (
+        "# A [heading](guide.crv)\n\n[ref][r] and [r][][^1]\n\n"
+        "[![n](logo.png)](guide.crv?q=1)\n\n| [cell](guide.crv) |\n\n"
+        "> - [deep](guide.crv){.c}\n\n"
+        "[r]: guide.crv\n[^1]: [note](guide.crv)\n"
+    )
+    _prepare(tmp_path, {**OTHERS, "docs/index.crv": source})
+    text = (tmp_path / "docs" / "index.md").read_text(encoding="utf-8")
+    assert ".crv" not in text.partition("\n---\n")[2]
+    assert text.count('href="guide.md"') == 6
+    assert '<a href="guide.md?q=1"><img src="logo.png" alt="n"></a>' in text
+
+
+def test_what_only_looks_like_a_link_stays(tmp_path):
+    source = (
+        "[x](guide.crv) `[x](guide.crv)` {{ guide.crv }} guide.crv "
+        "[y](gone.md){data-x=guide.crv}\n\n"
+        '```html\n<a href="guide.crv">\n```\n\n```=html\n<a href="guide.crv">raw</a>\n```\n\n:s:\n'
+    )
+    options = {"allow_raw_html": True, "symbols": {"s": '<a href="guide.crv">symbol</a>'}}
+    _prepare(tmp_path, {**OTHERS, "docs/index.crv": source}, **options)
+    text = (tmp_path / "docs" / "index.md").read_text(encoding="utf-8")
+    assert text.count("guide.md") == 1
+    assert "<code>[x](guide.crv)</code> {{ guide.crv }} guide.crv" in text
+    assert '```html\n<a href="guide.crv">\n```' in text
+    assert '<a href="guide.crv">raw</a>' in text
+    assert '<a href="guide.crv">symbol</a>' in text
+    assert 'data-x="guide.crv"' in text
+
+
+def test_a_page_in_a_folder_keeps_its_own_base(tmp_path):
+    _prepare(tmp_path, {**OTHERS, "docs/sub/index.crv": "[a](page.crv) [b](../guide.crv)\n"})
+    assert _hrefs(tmp_path, "sub/index.md") == ["page.md", "../guide.md"]
+
+
+def test_an_included_link_starts_at_the_included_file(tmp_path):
+    files = {
+        **OTHERS,
+        "docs/index.crv": "[m](guide.crv)\n\n{{ sub/part.crv }}\n\n{{ ../parts/out.crv }}\n\n[r]: sub/page.crv\n",
+        "docs/sub/part.crv": "[a](page.crv) [b](../guide.crv) [c][r] [d][own] [e](gone.crv)\n\n[own]: page.crv\n",
+        "parts/out.crv": "[o](../docs/guide.crv)\n",
+    }
+    outcome = _prepare(tmp_path, files, include_root=str(tmp_path))
+    assert _hrefs(tmp_path) == [
+        "guide.md", "sub/page.md", "guide.md", "sub/page.md", "sub/page.md", "gone.crv", "guide.md",
+    ]
+    origin = "docs/sub/part.crv:1:49: broken-link: 'gone.crv' is no Carve page of the docs folder"
+    assert outcome.findings[0] == f"{tmp_path / 'docs' / 'index.crv'}: {origin}"
+
+
+@pytest.mark.parametrize("url", ["gone.crv", "gone.crv#a", "../out.crv", "sub.crv", "a%00b.crv"])
+def test_a_link_to_no_page_is_reported_where_it_stands(tmp_path, url):
+    (tmp_path / "out.crv").write_text("x\n", encoding="utf-8")
+    outcome = _prepare(tmp_path, {"docs/index.crv": f"Ein\n\nähm [x]({url})\n"})
+    assert _hrefs(tmp_path) == [url]
+    path = tmp_path / "docs" / "index.crv"
+    assert outcome.findings == [
+        f"{path}:3:5: broken-link: '{url}' is no Carve page of the docs folder"
+    ]
+
+
+def test_a_broken_definition_is_reported_once_and_only_when_used(tmp_path):
+    source = "[a][r] [b][r]\n\n[r]: gone.crv\n[unused]: gone2.crv\n"
+    outcome = _prepare(tmp_path, {"docs/index.crv": source})
+    assert [finding.partition(": ")[0] for finding in outcome.findings] == [
+        f"{tmp_path / 'docs' / 'index.crv'}:3:1"
+    ]
+
+
+@pytest.mark.parametrize("extensions", [None, ["wikilinks", "toc", "external-links", "heading-permalinks"]])
+def test_the_html_and_the_tree_give_the_same_page(tmp_path, extensions):
+    source = (
+        ":: toc\n\n# A [h](guide.crv)\n\n[a](guide.crv?a=1&b=2){title='<a href=\"guide.crv\">' .c}"
+        " [b][r] :wiki[guide.crv] [c](https://e.com/guide.crv) `<a href=\"guide.crv\">`[^1]\n\n"
+        "[r]: guide.crv \"t\"\n[^1]: [n](a%20b.crv)\n"
+    )
+    (tmp_path / "docs").mkdir()
+    for name in ("guide.crv", "a b.crv"):
+        (tmp_path / "docs" / name).write_text("x\n", encoding="utf-8")
+    links = PageLinks(tmp_path / "docs" / "index.crv", tmp_path / "docs")
+    markup = render(source, extensions=extensions)
+    from_html = links.rewrite_html(markup)
+    assert from_html == links.rewrite_parsed(markup, parse(source, extensions=extensions))
+    assert from_html == render(source, extensions=extensions, transform=links.rewrite)
+    assert from_html.count('href="guide.md') == 3
+    assert links.broken == []
+
+
+def test_an_included_warning_is_printed_once(tmp_path, capsys):
+    source = "[x](guide.crv)\n\n{{ gone.crv }}\n"
+    _prepare(tmp_path, {**OTHERS, "docs/index.crv": source}, include_root=str(tmp_path / "docs"))
+    assert capsys.readouterr().err.count("include-not-found") == 1
+
+
+def test_a_page_the_engine_cannot_rewrite_keeps_its_links(tmp_path, capsys, monkeypatch):
+    def fail(self, tree):
+        raise ValueError("no")
+
+    monkeypatch.setattr("zensical_carve.links.PageLinks.rewrite", fail)
+    source = "[x](guide.crv) [y](gone.crv) `<b>`{=html}\n"
+    _prepare(tmp_path, {**OTHERS, "docs/index.crv": source}, allow_raw_html=True)
+    assert _hrefs(tmp_path) == ["guide.crv", "gone.crv"]
+    assert "index.crv: links to .crv pages stay as written" in capsys.readouterr().err
+
+
+def _site(tmp_path: Path, config: str, files: dict[str, str]) -> None:
+    (tmp_path / "zensical.toml").write_text(f'[project]\nsite_name = "T"\n{config}', encoding="utf-8")
+    for name, text in files.items():
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+
+def _build(tmp_path: Path, *rest: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-m", "zensical_carve.preprocess", "build", "--", *rest],
+        cwd=tmp_path, capture_output=True, text=True,
+    )
+
+
+@pytest.mark.parametrize("config", ["", "use_directory_urls = false\n"])
+def test_every_link_in_a_built_site_leads_to_a_file(tmp_path, config):
+    links = (
+        "# Home [h](guide.crv)\n\n[a](guide.crv#Part) [b](a%20b.crv) [c](a%23b%26c.crv)"
+        " [d](%C3%BC.crv) [e](sub/page.crv?x=1) [f][r]\n\n| [g](guide.crv) |\n\n"
+        "[![i](logo.png)](sub/page.crv)\n\n[r]: sub/README.crv\n"
+    )
+    files = {**OTHERS, "docs/logo.png": "x", "docs/index.crv": links}
+    files["docs/sub/README.crv"] = "[up](../index.crv) [side](page.crv)\n"
+    files["docs/guide.crv"] = "# Guide\n\n## Part\n\n[deep](sub/page.crv)\n"
+    _site(tmp_path, config, files)
+    result = _build(tmp_path, "--strict")
+    assert result.returncode == 0, result.stdout + result.stderr
+    followed = 0
+    site = tmp_path / "site"
+    for page in site.rglob("*.html"):
+        if page.name == "404.html":
+            continue
+        folder = page.parent.relative_to(site).as_posix()
+        article = page.read_text(encoding="utf-8").partition("<article")[2].partition("</article>")[0]
+        for href in re.findall(r'<a href="([^"#?]*)[^"]*"', article):
+            target = site / posixpath.normpath(posixpath.join(folder, unquote(href)))
+            if not href:
+                target = page
+            assert ".crv" not in href
+            assert (target / "index.html" if target.is_dir() else target).is_file(), (page, href)
+            followed += 1
+    assert followed >= 11
+
+
+def test_a_broken_link_stops_a_strict_build(tmp_path):
+    _site(tmp_path, "", {"docs/index.crv": "[x](gone.crv)\n"})
+    loose = _build(tmp_path)
+    assert loose.returncode == 0
+    assert "WARNING: docs/index.crv:1:1: broken-link: 'gone.crv'" in loose.stderr
+    assert _build(tmp_path, "--strict").returncode == 1
+
+
+@pytest.mark.parametrize(
+    "setting",
+    [
+        "validation = false\n",
+        "[project.validation]\ninvalid_links = false\n",
+        '[project.validation]\nnot_found = "ignore"\n',
+        '[project.validation.links]\nnot_found = "ignore"\n',
+    ],
+)
+def test_the_validation_setting_of_the_site_applies(tmp_path, setting):
+    _site(tmp_path, setting, {"docs/index.crv": "[x](gone.crv)\n"})
+    result = _build(tmp_path, "--strict")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "broken-link" not in result.stderr
+
+
+def test_one_destination_in_two_files_leads_to_two_pages(tmp_path):
+    files = {
+        "docs/index.crv": "[a](page.crv)\n\n{{ sub/part.crv }}\n",
+        "docs/sub/part.crv": "[a](page.crv) [b](gone.crv)\n",
+        "docs/page.crv": "x\n",
+        "docs/sub/page.crv": "x\n",
+    }
+    outcome = _prepare(tmp_path, files, include_root=str(tmp_path / "docs"))
+    assert _hrefs(tmp_path) == ["page.md", "sub/page.md", "gone.crv"]
+    assert len([f for f in outcome.findings if "index.crv: " in f]) == 1
+
+
+def test_a_linked_docs_folder_keeps_the_base_of_an_included_file(tmp_path):
+    (tmp_path / "real").mkdir()
+    (tmp_path / "docs").symlink_to(tmp_path / "real")
+    files = {
+        "docs/index.crv": "{{ sub/part.crv }}\n",
+        "docs/sub/part.crv": "[a](page.crv)\n",
+        "docs/sub/page.crv": "x\n",
+    }
+    assert _prepare(tmp_path, files, include_root=str(tmp_path / "docs")).findings == []
+    assert _hrefs(tmp_path) == ["sub/page.md"]

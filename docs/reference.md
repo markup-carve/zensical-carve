@@ -370,13 +370,34 @@ diverge without a reader hearing about it.
 so a fragment meant only to be included gets a `.md` of its own. Keep fragments
 outside the docs directory and point `include-root` at the tree above both.
 
+### Links between pages
+
+Link to another Carve page by its source file: `[the guide](guide.crv)`.
+`prepare` writes the link as `guide.md`, the page it generates, and Zensical
+turns that into the URL of the built page. A `#fragment` and a `?query` stay. A
+link to the `.md` name works as well. Write a space or a `#` in a file name as
+`%20` or `%23`.
+
+- The path starts at the file the link is written in. In an included file that
+  is the included file, and for a reference link the file with its definition.
+  This holds for links to `.crv` pages only: any other relative link, and every
+  image, in an included file still starts at the page that includes it.
+- A link to a `.crv` file that is no page of the docs directory stays as written
+  and is reported as `broken-link` with the file, line and column of the source.
+  `zensical-carve build -- --strict` stops on it. Zensical's `validation`
+  setting for links (`invalid_links`, or `not_found = "ignore"`) turns the
+  report off.
+- External links, links that start with `/`, links to a folder, code, and URLs
+  in raw HTML and in `symbols` stay as written.
+- A Carve block in a Markdown page is not changed. Link to the `.md` name there.
+
 ### Two things to know
 
 **Add generated pages to `nav`.** They are ordinary pages, so an explicit `nav`
 in `zensical.toml` needs an entry for each one, pointing at the `.md`.
 
 **A build warning names the generated page, not your source.** Zensical
-validates links against the file it read, so a broken link written in
+validates links against the file it read, so a broken link to a `.md` page written in
 `page.crv` is reported at `page.md:7:15` - a line of HTML you never wrote.
 Every generated page carries `zensical_carve_source` in its front matter, which
 is the one hop back. This is Zensical's [backlog#109][backlog-109], and it goes
