@@ -415,3 +415,36 @@ def test_a_link_in_an_unused_snippet_does_not_count(tmp_path):
     files = {**OTHERS, "docs/index.crv": source, "docs/part.txt": "x\n"}
     outcome = _prepare(tmp_path, files, include_root=str(tmp_path / "docs"))
     assert ["gone2.crv" in finding for finding in outcome.findings] == [True]
+
+
+RAW = " `<b>`{=html}"
+
+
+@pytest.mark.parametrize("raw", ["", RAW])
+def test_an_image_keeps_the_destination_it_shares_with_a_link(tmp_path, raw):
+    source = (
+        f"[link][r] ![img][r] [own][r]{{.b title=o}} [r][]{raw}\n\n"
+        '{.a data-k=1}\n[r]: guide.crv "t"\n'
+    )
+    outcome = _prepare(tmp_path, {**OTHERS, "docs/index.crv": source}, allow_raw_html=True)
+    text = (tmp_path / "docs" / "index.md").read_text(encoding="utf-8")
+    assert '<a href="guide.md" title="t" class="a" data-k="1">link</a>' in text
+    assert '<img src="guide.crv" alt="img" title="t" class="a" data-k="1">' in text
+    assert '<a href="guide.md" title="t" class="a b" data-k="1">own</a>' in text
+    assert '<a href="guide.md" title="t" class="a" data-k="1">r</a>' in text
+    assert outcome.findings == []
+
+
+@pytest.mark.parametrize("raw", ["", RAW])
+def test_a_link_in_a_snippet_does_not_depend_on_raw_html(tmp_path, raw):
+    if "{{" in render("{$v}: x\n\n{{ $v }}\n"):
+        pytest.skip("this engine has no snippets")
+    files = {
+        "docs/index.crv": f"{{{{ sub/part.crv }}}}\n\n[a](page.crv) {{{{ $v }}}}{raw}\n",
+        "docs/sub/part.crv": "{$v}: [b](page.crv) [c][r] [d](gone.crv)\n\n[r]: page.crv\n",
+        "docs/page.crv": "x\n",
+        "docs/sub/page.crv": "x\n",
+    }
+    outcome = _prepare(tmp_path, files, include_root=str(tmp_path / "docs"), allow_raw_html=True)
+    assert _hrefs(tmp_path) == ["page.md", "sub/page.md", "sub/page.md", "gone.crv"]
+    assert len([f for f in outcome.findings if "index.crv: " in f]) == 1

@@ -17,7 +17,7 @@ import re
 from collections import ChainMap
 from itertools import count
 from pathlib import Path
-from typing import Any, Iterable, Iterator
+from typing import Any, Iterable
 from urllib.parse import quote, unquote
 
 __all__ = ["PageLinks", "built", "sources"]
@@ -98,10 +98,21 @@ class PageLinks:
         return _replace(markup, found)
 
     def rewrite(self, tree: dict[str, Any]) -> dict[str, Any]:
-        """Change ``tree`` in place; the signature is the engine's document transform."""
-        for _, holder, target in self._targets(tree):
-            holder["href"] = target
-        _declare(tree)
+        """Change the parsed ``tree`` in place and return it.
+
+        A reference gets a definition of its own, because an image may share the
+        one it has. Its key holds a line break, so no author can have written it.
+        """
+        keys: dict[int, str] = {}
+        for link, holder, target in self._targets(tree):
+            if target == link["href"]:
+                continue
+            link["href"] = target
+            if holder is not link:
+                if id(holder) not in keys:
+                    keys[id(holder)] = f"{holder['key']}\n{len(keys)}"
+                    tree["children"].append({**holder, "href": target, "key": keys[id(holder)]})
+                link["key"] = keys[id(holder)]
         return tree
 
     def _resolve(self, href: str, origin: str | None) -> str | None:
@@ -219,44 +230,3 @@ def _links(tree: dict[str, Any]) -> list[tuple[dict[str, Any], _Holder]]:
 def _name(node: dict[str, Any]) -> tuple[str, str]:
     """What a definition and its uses share."""
     return node.get("namespace", ""), node.get("key", node.get("name", ""))
-
-
-def _declare(tree: dict[str, Any]) -> None:
-    """Declare the extensions the tree uses.
-
-    The engine hands a transform the tree without them and then refuses it
-    (C2-A-029 of the Carve spec).
-    """
-    declared = {item["name"] for item in tree.get("extensions", ())}
-    missing: dict[str, dict[str, Any]] = {}
-    for node, _ in _nodes(tree):
-        names: dict[str, tuple[str, Any]] = {name: ("1", []) for name in node.get("data", ())}
-        if "." in node.get("name", "") and "version" in node:
-            names[node["name"]] = (node["version"], node.get("slots", ()))
-        for name, (version, slots) in names.items():
-            if name not in declared:
-                entry = missing.setdefault(
-                    name, {"name": name, "required": False, "version": version, "slots": []}
-                )
-                entry["version"] = version
-                entry["slots"] += [slot for slot in slots if slot not in entry["slots"]]
-    if missing:
-        tree["extensions"] = [*tree.get("extensions", ()), *missing.values()]
-
-
-def _nodes(tree: dict[str, Any]) -> Iterator[tuple[dict[str, Any], str | None]]:
-    """Every node in source order, with its included file."""
-    stack: list[tuple[Any, str | None]] = [(tree, None)]
-    while stack:
-        node, origin = stack.pop()
-        if isinstance(node, list):
-            stack.extend((child, origin) for child in reversed(node))
-        if not isinstance(node, dict):
-            continue
-        if node.get("pos"):
-            origin = node["pos"].get("file")
-        if "type" in node:
-            yield node, origin
-        for name, value in reversed(node.items()):
-            if name not in _NO_NODES:
-                stack.append((value, origin))

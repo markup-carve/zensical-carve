@@ -165,8 +165,8 @@ def render(
         heading_shift: Move every heading down by this many levels, 0 to 5.
         id_prefix: Put before every id and every link to one, for a document
             that shares its page with another one.
-        transform: Called with the resolved Carve tree before it is rendered;
-            returns the tree to render.
+        transform: Called with the tree of :func:`parse`; returns the tree to
+            render.
 
     Returns:
         The rendered HTML.
@@ -202,14 +202,19 @@ def render(
     if includes:
         options["includes"] = {"root": include_root, "file": source_path}
     if transform is not None:
+        # Not the engine's own transform: that one gets copies of the snippets,
+        # which do not say which file they are from.
+        tree = parse(
+            source,
+            extensions=extensions,
+            extension_options=extension_options,
+            include_root=include_root,
+            source_path=source_path,
+        )
         try:
-            result = carve.render_with_host(source, options, transforms=[transform])
+            return carve.render_with_host("", options, tree=transform(tree))["html"]
         except Exception as error:
             raise CarveError(f"Carve refused the document: {error}") from error
-        for item in result["diagnostics"]:
-            if item["code"] == "extension-transform-failed":
-                raise CarveError(item["message"])
-        return result["html"]
 
     if not includes:
         try:
