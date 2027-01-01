@@ -458,3 +458,15 @@ def test_an_encoded_extension_does_not_depend_on_another_link(tmp_path, url, oth
     outcome = _prepare(tmp_path, {**OTHERS, "docs/index.crv": source})
     assert _hrefs(tmp_path)[:2] == ["guide.md#Part", gone]
     assert len(outcome.findings) == 1
+
+
+@pytest.mark.parametrize("raw", ["", RAW])
+def test_a_reference_in_an_extension_does_not_depend_on_raw_html(tmp_path, raw):
+    source = (
+        ':::: tabs\n::: tab "A"\n[x][r] [y][]\n:::\n::::\n\n'
+        f"[r]: guide.crv\n\n[y]: gone.crv\n\nx{raw}\n"
+    )
+    options = {"allow_raw_html": True, "extensions": ["tabs"]}
+    outcome = _prepare(tmp_path, {**OTHERS, "docs/index.crv": source}, **options)
+    assert _hrefs(tmp_path) == ["guide.md", "gone.crv"]
+    assert len(outcome.findings) == 1
