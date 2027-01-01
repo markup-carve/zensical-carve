@@ -24,7 +24,7 @@ __all__ = ["PageLinks", "built", "sources"]
 
 _ABSOLUTE = re.compile(r"/|[a-zA-Z][a-zA-Z0-9+.-]*:")
 _URL = re.compile(r"(?P<path>[^?#]*)(?P<rest>.*)", re.DOTALL)
-_CARVE_HREF = re.compile(r'href="[^"]*(?:\.|%2[eE])crv')
+_CARVE_HREF = re.compile(r'href="[^"]*(?:\.|%2[eE])(?:c|%63)(?:r|%72)(?:v|%76)')
 _ANCHOR = re.compile(r'(?P<before><a(?: [^\s=>"]+(?:="[^"]*")?)*? href=")(?P<href>[^"]*)(?=")')
 
 _NO_NODES = frozenset({"attrs", "data", "pos", "props"})

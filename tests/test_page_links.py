@@ -448,3 +448,13 @@ def test_a_link_in_a_snippet_does_not_depend_on_raw_html(tmp_path, raw):
     outcome = _prepare(tmp_path, files, include_root=str(tmp_path / "docs"), allow_raw_html=True)
     assert _hrefs(tmp_path) == ["page.md", "sub/page.md", "sub/page.md", "gone.crv"]
     assert len([f for f in outcome.findings if "index.crv: " in f]) == 1
+
+
+@pytest.mark.parametrize("url", ["guide.%63rv", "guide.c%72v", "guide%2e%63%72%76", "guid%65.cr%76"])
+@pytest.mark.parametrize("other", ["", " [y](guide.crv)"])
+def test_an_encoded_extension_does_not_depend_on_another_link(tmp_path, url, other):
+    gone = url.replace("gui", "gone")
+    source = f"[x]({url}#Part) [z]({gone}){other}\n"
+    outcome = _prepare(tmp_path, {**OTHERS, "docs/index.crv": source})
+    assert _hrefs(tmp_path)[:2] == ["guide.md#Part", gone]
+    assert len(outcome.findings) == 1
