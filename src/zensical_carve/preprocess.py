@@ -359,6 +359,11 @@ def _is_generated(path: Path) -> bool:
     return record is not None and (record.intact or record.source is None or _is_named(record, path))
 
 
+def _is_kept(path: Path) -> bool:
+    """Whether ``path`` is a page this tool did not write."""
+    return path.exists() and not _is_generated(path)
+
+
 def _is_named(record: _Record, path: Path) -> bool:
     """Whether the recorded source has the name of ``path``.
 
@@ -396,15 +401,16 @@ def convert_tree(
     continues. Before this, one bad page produced one message with no file name
     in it, on a tree of any size.
 
-    A link to a ``.crv`` file that is no page under ``docs_dir`` is a finding,
-    unless ``report_links`` is off.
+    A link to a ``.crv`` file that is no page under ``docs_dir``, or one that is
+    left out for such an ``.md``, is a finding, unless ``report_links`` is off.
     """
     outcome = Outcome()
     found = sources(docs_dir)
-    pages = built(found)
+    kept = set() if force else {source for source in found if _is_kept(source.with_suffix(".md"))}
+    pages = built(source for source in found if source not in kept)
     for source_path in found:
         target = source_path.with_suffix(".md")
-        if target.exists() and not force and not _is_generated(target):
+        if source_path in kept:
             print(
                 f"zensical-carve: {target} exists and was not generated here - skipping."
                 " Rename it, or pass --force.",

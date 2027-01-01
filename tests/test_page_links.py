@@ -470,3 +470,20 @@ def test_a_reference_in_an_extension_does_not_depend_on_raw_html(tmp_path, raw):
     outcome = _prepare(tmp_path, {**OTHERS, "docs/index.crv": source}, **options)
     assert _hrefs(tmp_path) == ["guide.md", "gone.crv"]
     assert len(outcome.findings) == 1
+
+
+@pytest.mark.parametrize("raw", ["", RAW])
+@pytest.mark.parametrize("force", [False, True])
+def test_a_page_that_is_skipped_cannot_be_linked(tmp_path, raw, force):
+    files = {
+        "docs/index.crv": f"[x](guide.crv) [y](old.crv){raw}\n",
+        "docs/guide.crv": "# Carve\n",
+        "docs/guide.md": "# By hand\n",
+        "docs/old.crv": "# Old\n",
+    }
+    _prepare(tmp_path, {"docs/old.crv": "# Old\n"})
+    outcome = _prepare(tmp_path, files, force=force, allow_raw_html=True)
+    assert _hrefs(tmp_path) == ["guide.md" if force else "guide.crv", "old.md"]
+    assert [finding.partition("index.crv:")[2] for finding in outcome.findings] == (
+        [] if force else ["1:1: broken-link: 'guide.crv' is no Carve page of the docs folder"]
+    )
