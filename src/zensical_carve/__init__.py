@@ -139,6 +139,7 @@ def render(
     allow_raw_html: bool = False,
     heading_shift: int = 0,
     id_prefix: str = "",
+    transform: "Any | None" = None,
 ) -> str:
     """Render Carve source to HTML through the Carve 0.2 engine.
 
@@ -164,12 +165,15 @@ def render(
         heading_shift: Move every heading down by this many levels, 0 to 5.
         id_prefix: Put before every id and every link to one, for a document
             that shares its page with another one.
+        transform: Called with the tree of :func:`parse`; returns the tree to
+            render.
 
     Returns:
         The rendered HTML.
 
     Raises:
-        CarveError: if the engine is missing, or refuses the document.
+        CarveError: if the engine is missing, or refuses the document or the
+            transform.
     """
     try:
         import carve
@@ -194,7 +198,25 @@ def render(
     if id_prefix:
         options["idPrefix"] = id_prefix
 
-    if include_root is None or source_path is None:
+    includes = include_root is not None and source_path is not None
+    if includes:
+        options["includes"] = {"root": include_root, "file": source_path}
+    if transform is not None:
+        # Not the engine's own transform: that one gets copies of the snippets,
+        # which do not say which file they are from.
+        tree = parse(
+            source,
+            extensions=extensions,
+            extension_options=extension_options,
+            include_root=include_root,
+            source_path=source_path,
+        )
+        try:
+            return carve.render_with_host("", options, tree=transform(tree))["html"]
+        except Exception as error:
+            raise CarveError(f"Carve refused the document: {error}") from error
+
+    if not includes:
         try:
             result = carve.render(source, options, diagnostics=bool(heading_shift))
         except Exception as error:
@@ -203,7 +225,6 @@ def render(
             _report_shift(result, warn)
         return result["html"]
 
-    options["includes"] = {"root": include_root, "file": source_path}
     try:
         result = carve.render(source, options, diagnostics=True)
     except Exception as error:
@@ -212,6 +233,28 @@ def render(
         _report_includes(result, warn)
         _report_shift(result, warn)
     return result["html"]
+
+
+def parse(
+    source: str,
+    *,
+    extensions: Sequence[str] | None = None,
+    extension_options: Mapping[str, Mapping[str, Any]] | None = None,
+    include_root: str | None = None,
+    source_path: str | None = None,
+) -> dict[str, Any]:
+    """The resolved Carve tree; the arguments are those of :func:`render`."""
+    import carve
+
+    options: dict[str, Any] = {}
+    if entries := _entries(extensions, extension_options):
+        options["extensions"] = entries
+    if include_root is not None and source_path is not None:
+        options["includes"] = {"root": include_root, "file": source_path}
+    try:
+        return carve.parse(source, options)["tree"]
+    except Exception as error:
+        raise CarveError(f"Carve refused the document: {error}") from error
 
 
 def lint(

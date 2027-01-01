@@ -26,6 +26,7 @@ after a build says so.
 from __future__ import annotations
 
 import argparse
+import functools
 import hashlib
 import json
 import os
@@ -34,13 +35,14 @@ import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable, Mapping, Sequence
+from typing import Mapping, Sequence
 
 import yaml
 
-from . import CarveError, config, hidden_rules, lint, render
+from . import CarveError, config, hidden_rules, lint, parse, render
 from . import prerender as prerender_module, symbols as symbol_module
 from .config import ConfigError, Settings
+from .links import PageLinks, built, sources
 from .theme import adapt
 
 __all__ = [
@@ -92,7 +94,7 @@ class Outcome:
     skipped: list[Path] = field(default_factory=list)
     failed: list[tuple[Path, str]] = field(default_factory=list)
     findings: list[str] = field(default_factory=list)
-    """Lint findings, one ``path:line:column: rule: message`` line each."""
+    """Lint findings and broken links, one ``path:line:column: rule: message`` line each."""
     unprinted: int = 0
     """Include findings left unprinted because the render already warned."""
 
@@ -190,6 +192,7 @@ def convert(
     prerender: "prerender_module.Options | None" = None,
     allow_raw_html: bool = False,
     heading_shift: int = 0,
+    links: PageLinks | None = None,
 ) -> str:
     """Render one Carve document into the text of a Markdown page.
 
@@ -197,20 +200,49 @@ def convert(
     Zensical as Markdown so the table of contents, the permalinks and the
     highlighting pipeline work - see :mod:`zensical_carve.theme`. Pass
     ``theme=False`` for the raw HTML, which is higher fidelity and less
-    integrated.
+    integrated. ``links`` points the links to other Carve pages at the generated
+    ones and collects those that lead to none.
     """
     front_matter = _zensical_front_matter(source.removeprefix("\ufeff"), source_path)
-    html = render(
+    render_with = functools.partial(
+        render,
         source,
         extensions=extensions,
         extension_options=extension_options,
         symbols=symbols,
         include_root=include_root,
         source_path=_identity(source_path, include_root),
-        warn=_include_warner(source_path),
         allow_raw_html=allow_raw_html,
         heading_shift=heading_shift,
     )
+    html = render_with(warn=_include_warner(source_path))
+    if links is not None and links.present(html):
+        # Anchors in the HTML that no link of the page made.
+        foreign = (allow_raw_html and ("=html" in source or "{{" in source)) or any(
+            "href" in value for value in (symbols or {}).values()
+        )
+        changed = None
+        try:
+            if not foreign and (include_root is None or "{{" not in source):
+                changed = links.rewrite_html(html)
+            if not foreign and changed is None:
+                tree = parse(
+                    source,
+                    extensions=extensions,
+                    extension_options=extension_options,
+                    include_root=include_root,
+                    source_path=_identity(source_path, include_root),
+                )
+                changed = links.rewrite_parsed(html, tree)
+            if changed is None:
+                changed = render_with(transform=functools.partial(links.rewrite, markup=html))
+            html = changed
+        except CarveError as error:
+            # An older carve-lang takes no transform on a deeply nested page.
+            print(
+                f"zensical-carve: {source_path}: links to .crv pages stay as written: {error}",
+                file=sys.stderr,
+            )
     if prerender is not None:
         html = prerender_module.apply(
             html,
@@ -329,6 +361,11 @@ def _is_generated(path: Path) -> bool:
     return record is not None and (record.intact or record.source is None or _is_named(record, path))
 
 
+def _is_kept(path: Path) -> bool:
+    """Whether ``path`` is a page this tool did not write."""
+    return path.exists() and not _is_generated(path)
+
+
 def _is_named(record: _Record, path: Path) -> bool:
     """Whether the recorded source has the name of ``path``.
 
@@ -336,10 +373,6 @@ def _is_named(record: _Record, path: Path) -> bool:
     """
     name = Path(record.source or "").name
     return name[-4:].lower() == ".crv" and Path(name).with_suffix(".md").name == path.name
-
-
-def _sources(docs_dir: Path) -> Iterable[Path]:
-    yield from sorted(docs_dir.rglob("*.crv"))
 
 
 def convert_tree(
@@ -357,6 +390,7 @@ def convert_tree(
     lint_rules: Mapping[str, str] | None = None,
     allow_raw_html: bool = False,
     heading_shift: int = 0,
+    report_links: bool = True,
 ) -> Outcome:
     """Render every ``.crv`` under ``docs_dir`` to a sibling ``.md``.
 
@@ -368,11 +402,18 @@ def convert_tree(
     A page the engine refuses is recorded against ITS OWN path and the walk
     continues. Before this, one bad page produced one message with no file name
     in it, on a tree of any size.
+
+    A link to a ``.crv`` file that is no page under ``docs_dir``, or one that is
+    left out for such an ``.md``, is a finding, unless ``report_links`` is off.
     """
     outcome = Outcome()
-    for source_path in _sources(docs_dir):
+    found = sources(docs_dir)
+    kept = set() if force else {source for source in found if _is_kept(source.with_suffix(".md"))}
+    pages = built(source for source in found if source not in kept)
+    for source_path in found:
         target = source_path.with_suffix(".md")
-        if target.exists() and not force and not _is_generated(target):
+        # Asked again, as a page may be written by hand while the others render.
+        if source_path in kept or (not force and _is_kept(target)):
             print(
                 f"zensical-carve: {target} exists and was not generated here - skipping."
                 " Rename it, or pass --force.",
@@ -397,6 +438,7 @@ def convert_tree(
                 )
                 outcome.findings.extend(shown)
                 outcome.unprinted += skipped
+            links = PageLinks(source_path, docs_dir, include_root, pages)
             text = convert(
                 source,
                 extensions=extensions,
@@ -408,7 +450,10 @@ def convert_tree(
                 source_path=source_path,
                 include_root=include_root,
                 prerender=prerender,
+                links=links,
             )
+            if report_links:
+                outcome.findings.extend(links.broken)
         except CarveError as error:
             outcome.failed.append((source_path, str(error)))
             continue
@@ -484,7 +529,7 @@ def lint_tree(
     cannot be expanded is a finding of its own.
     """
     outcome = Outcome()
-    for source_path in _sources(docs_dir):
+    for source_path in sources(docs_dir):
         try:
             source = source_path.read_text(encoding="utf-8")
             outcome.findings.extend(
@@ -513,13 +558,13 @@ def clean_tree(docs_dir: Path) -> list[Path]:
     changed, and its source stands beside it. Every other page with a record
     stays and is named.
     """
-    sources = {source.with_suffix(".md") for source in _sources(docs_dir) if os.path.isfile(source)}
+    prepared = {source.with_suffix(".md") for source in sources(docs_dir) if source.is_file()}
     removed: list[Path] = []
     for target in sorted(docs_dir.rglob("*.md")):
         record = _record(target)
         if record is None:
             continue
-        if record.intact and target in sources and _is_named(record, target):
+        if record.intact and target in prepared and _is_named(record, target):
             target.unlink()
             removed.append(target)
         else:
@@ -667,10 +712,61 @@ def _resolve(args: argparse.Namespace) -> Settings:
     )
 
 
+class _SiteLoader(yaml.SafeLoader):
+    """Reads what a YAML site config may hold, without importing anything it names."""
+
+
+def _environment(loader: yaml.SafeLoader, node: yaml.Node) -> object:
+    """``!ENV NAME`` or ``!ENV [NAME, ..., default]``, typed as if written in the file."""
+    names = node.value if isinstance(node, yaml.SequenceNode) else [node]
+    default = names.pop() if len(names) > 1 else None
+    for name in names:
+        value = os.environ.get(str(name.value))
+        if value is not None:
+            tag = loader.resolve(yaml.ScalarNode, value, (True, False))
+            return loader.construct_object(yaml.ScalarNode(tag, value))
+    return None if default is None else loader.construct_object(default)
+
+
+_SiteLoader.add_constructor("!ENV", _environment)
+# Any other tag, such as `!!python/name:`, which none of the settings read here has.
+_SiteLoader.add_constructor(None, lambda loader, node: None)
+
+
+def _yaml_site(path: Path, heirs: tuple[str, ...] = ()) -> dict[str, object]:
+    """A YAML site config over the one it names in ``INHERIT``.
+
+    ``heirs`` are the real paths of the configs that led here.
+    """
+    real = os.path.realpath(path)
+    if real in heirs:
+        raise ConfigError(f"INHERIT leads back to {path}")
+    with path.open("rb") as handle:
+        site = yaml.load(handle, Loader=_SiteLoader)
+    if not isinstance(site, dict):
+        return {}
+    parent = site.pop("INHERIT", None)
+    if parent is None:
+        return site
+    return _merged(_yaml_site(path.parent / str(parent), (*heirs, real)), site)
+
+
+def _merged(parent: dict[str, object], child: dict[str, object]) -> dict[str, object]:
+    """Mappings are merged; any other value of ``child`` replaces the one of ``parent``."""
+    merged = dict(parent)
+    for key, value in child.items():
+        below = merged.get(key)
+        if isinstance(below, dict) and isinstance(value, dict):
+            value = _merged(below, value)
+        merged[key] = value
+    return merged
+
+
 def _site_project(args: argparse.Namespace) -> dict[str, object]:
-    """Read the active TOML site's project table, if one is selected."""
+    """Read the settings of the active site, from the file Zensical selects."""
     rest = [item for item in getattr(args, "rest", []) if item != "--"]
-    site_config = Path("zensical.toml")
+    names = ("zensical.toml", "mkdocs.yml", "mkdocs.yaml")
+    site_config = next((path for path in map(Path, names) if path.exists()), Path(names[0]))
     for index, item in enumerate(rest):
         if item in ("-f", "--config-file") and index + 1 < len(rest):
             site_config = Path(rest[index + 1])
@@ -678,10 +774,10 @@ def _site_project(args: argparse.Namespace) -> dict[str, object]:
             site_config = Path(item.split("=", 1)[1])
         elif item.startswith("-f") and len(item) > 2:
             site_config = Path(item[2:])
-    if site_config.suffix.lower() not in (".toml",):
-        return {}
     if not site_config.is_file():
         return {}
+    if site_config.suffix.lower() != ".toml":
+        return _yaml_site(site_config)
     with site_config.open("rb") as handle:
         site = config.tomllib.load(handle)
     project = site.get("project", site)
@@ -701,6 +797,16 @@ def _missing_attr_list(args: argparse.Namespace) -> bool:
             for item in extensions
         )
     return False
+
+
+def _reports_links(args: argparse.Namespace) -> bool:
+    """Whether the site has Zensical report a link that leads to no page."""
+    validation = _site_project(args).get("validation", True)
+    if not isinstance(validation, dict):
+        return validation is not False
+    nested = validation.get("links")
+    merged = {**validation, **(nested if isinstance(nested, dict) else {})}
+    return bool(merged.get("invalid_links", merged.get("not_found") != "ignore"))
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -790,12 +896,14 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     missing_attr_list = False
     site_strict = False
+    report_links = True
     if args.command in ("prepare", "build"):
         try:
             site_strict = _site_project(args).get("strict") is True
+            report_links = _reports_links(args)
             if not settings.raw_html and any(docs_dir.rglob("*.crv")):
                 missing_attr_list = _missing_attr_list(args)
-        except (OSError, config.tomllib.TOMLDecodeError) as error:
+        except (ConfigError, OSError, config.tomllib.TOMLDecodeError, yaml.YAMLError) as error:
             print(f"zensical-carve: site config: {error}", file=sys.stderr)
             return 2
         if missing_attr_list:
@@ -853,6 +961,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         prerender=prerender,
         allow_raw_html=settings.allow_raw_html,
         heading_shift=settings.heading_shift,
+        report_links=report_links,
     )
 
     for path in outcome.written:
