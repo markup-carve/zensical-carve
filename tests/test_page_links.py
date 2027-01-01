@@ -556,3 +556,31 @@ def test_a_link_in_an_index_term_counts_where_the_page_shows_it(tmp_path, source
     outcome = _prepare(tmp_path, {**OTHERS, "docs/index.crv": f"{source}\nx{raw}\n"}, **options)
     assert [href for href in _hrefs(tmp_path) if not href.startswith("#")] == hrefs
     assert [finding.partition("index.crv:")[2].partition(": ")[0] for finding in outcome.findings] == reported
+
+
+@pytest.mark.parametrize("command", ["prepare", "build"])
+@pytest.mark.parametrize(
+    "parents",
+    [
+        {"mkdocs.yml": "mkdocs.yml"},
+        {"mkdocs.yml": "sub/../mkdocs.yml"},
+        {"mkdocs.yml": "sub/base.yml", "sub/base.yml": "../mkdocs.yml"},
+    ],
+)
+def test_a_yaml_site_that_inherits_from_itself_is_named(tmp_path, command, parents):
+    (tmp_path / "sub").mkdir()
+    for name, parent in parents.items():
+        _yaml_site(tmp_path, name, f"INHERIT: {parent}\n")
+    result = subprocess.run(
+        [sys.executable, "-m", "zensical_carve.preprocess", command],
+        cwd=tmp_path, capture_output=True, text=True,
+    )
+    assert result.returncode == 2
+    assert re.fullmatch(r"zensical-carve: site config: INHERIT leads back to \S*mkdocs\.yml\n", result.stderr)
+
+
+def test_a_yaml_site_may_inherit_over_two_steps(tmp_path):
+    _yaml_site(tmp_path, "mkdocs.yml", "INHERIT: a.yml\n")
+    _yaml_site(tmp_path, "a.yml", "INHERIT: base.yml\n")
+    _yaml_site(tmp_path, "base.yml", "validation: false\n")
+    assert _build(tmp_path, "--strict").returncode == 0
