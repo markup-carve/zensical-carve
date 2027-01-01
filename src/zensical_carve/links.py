@@ -33,8 +33,10 @@ _NO_NODES = frozenset({"attrs", "data", "pos", "props"})
 _Holder = tuple[int, dict[str, Any], "str | None"]
 """What holds a destination: its place in source order, the node, and its included file."""
 
-_Scope = ChainMap[str, _Holder]
-"""The link definitions of a file, then those of the files that include it."""
+_Scope = ChainMap[tuple[str, str], _Holder]
+"""The definitions of a file, then those of the files that include it."""
+
+_DEFINITIONS = frozenset({"link_reference_definition", "footnote", "snippet_definition"})
 
 
 def sources(docs_dir: Path) -> list[Path]:
@@ -157,20 +159,25 @@ def _replace(markup: str, targets: dict[str, str]) -> str:
 
 
 def _links(tree: dict[str, Any]) -> list[tuple[dict[str, Any], _Holder]]:
-    """The links of ``tree``, each with what holds its destination, in the order of that.
+    """The rendered links of ``tree``, each with what holds its destination, in the order of that.
 
     For a reference that is its definition: the first one of its key in its own
     file, then in each file further out (C2-B-085 and C2-N-054 of the Carve
-    spec). The path starts at the file the definition is in.
+    spec). The path starts at the file the definition is in. A footnote or a
+    snippet is rendered where something rendered uses it, and a link in the text
+    of another link is not.
     """
-    found: list[tuple[_Holder, _Scope]] = []
-    stack: list[tuple[Any, str | None, _Scope]] = [(tree, None, ChainMap())]
+    found: list[tuple[int, _Scope, _Holder]] = []
+    uses: dict[int, list[tuple[_Scope, tuple[str, str]]]] = {}
+    snippets: _Scope = ChainMap()
+    # ``body`` is the id of the footnote or snippet a node stands in, or 0.
+    stack: list[tuple[Any, str | None, _Scope, int, bool]] = [(tree, None, ChainMap(), 0, False)]
     for index in count():
         if not stack:
             break
-        node, origin, scope = stack.pop()
+        node, origin, scope, body, linked = stack.pop()
         if isinstance(node, list):
-            stack.extend((child, origin, scope) for child in reversed(node))
+            stack.extend((child, origin, scope, body, linked) for child in reversed(node))
         if not isinstance(node, dict):
             continue
         if node.get("pos"):
@@ -178,15 +185,40 @@ def _links(tree: dict[str, Any]) -> list[tuple[dict[str, Any], _Holder]]:
         kind = node.get("type")
         if kind == "include":
             scope = scope.new_child()
-        elif kind == "link_reference_definition":
-            scope.maps[0].setdefault(node["key"], (index, node, origin))
-        elif kind == "link" and node.get("href"):
-            found.append(((index, node, origin), scope))
+        elif kind in _DEFINITIONS:
+            names = snippets if kind == "snippet_definition" else scope.maps[0]
+            names.setdefault(_name(node), (index, node, origin))
+            body = id(node)
+        elif kind == "footnote_ref":
+            uses.setdefault(body, []).append((scope, _name(node)))
+        elif kind == "snippet_use":
+            uses.setdefault(body, []).append((snippets, _name(node)))
+        elif kind == "inline_footnote":
+            linked = False
+        elif kind == "link":
+            if node.get("href") and not linked:
+                found.append((body, scope, (index, node, origin)))
+            linked = True
         for name, value in reversed(node.items()):
             if name not in _NO_NODES:
-                stack.append((value, origin, scope))
-    links = [(own[1], scope.get(own[1].get("key", ""), own)) for own, scope in found]
+                stack.append((value, origin, scope, body, linked))
+    rendered = {0}
+    waiting = [0]
+    while waiting:
+        for scope, key in uses.get(waiting.pop(), ()):
+            used = id(scope[key][1]) if key in scope else 0
+            if used not in rendered:
+                rendered.add(used)
+                waiting.append(used)
+    links = [
+        (own[1], scope.get(_name(own[1]), own)) for body, scope, own in found if body in rendered
+    ]
     return sorted(links, key=lambda link: link[1][0])
+
+
+def _name(node: dict[str, Any]) -> tuple[str, str]:
+    """What a definition and its uses share."""
+    return node.get("namespace", ""), node.get("key", node.get("name", ""))
 
 
 def _declare(tree: dict[str, Any]) -> None:

@@ -381,3 +381,37 @@ def test_a_broken_yaml_site_is_named(tmp_path):
     result = _build(tmp_path)
     assert result.returncode == 2
     assert "zensical-carve: site config: " in result.stderr
+
+
+TABS = ':::: tabs\n::: tab "A"\n[a](gone.crv)\n:::\n::: tab "B"\n[b](guide.crv)\n:::\n::::\n'
+
+
+@pytest.mark.parametrize(
+    "source,reported",
+    [
+        ("x\n\n[^a]: [x](gone.crv)\n", []),
+        ("x\n\n[^a]: y[^b]\n\n[^b]: [x](gone.crv)\n", []),
+        ("x[^a]\n\n[^a]: y[^b]\n\n[^b]: [x](gone.crv)\n", ["5:7"]),
+        ("x[^a]\n\n[^a]: y\n\n[^a]: [x](gone.crv)\n", []),
+        ("x[^a]\n\n[^a]: [x][r]\n\n[r]: gone.crv\n", ["5:1"]),
+        ("x^[y [x](gone.crv)]\n", ["1:6"]),
+        ("[x [y](gone.crv)](guide.crv)\n", []),
+        ("%%%\n[x](gone.crv)\n%%%\n\nx\n", []),
+        (TABS, ["3:1"]),
+    ],
+)
+def test_only_a_rendered_link_counts(tmp_path, source, reported):
+    files = {**OTHERS, "docs/index.crv": f"{source}\n[a](guide.crv)\n\n{{{{ part.txt }}}}\n", "docs/part.txt": "x\n"}
+    options = {"include_root": str(tmp_path / "docs"), "extensions": ["tabs"]}
+    outcome = _prepare(tmp_path, files, **options)
+    assert [finding.partition("index.crv:")[2].partition(": ")[0] for finding in outcome.findings] == reported
+    assert _hrefs(tmp_path).count("gone.crv") == len(reported)
+
+
+def test_a_link_in_an_unused_snippet_does_not_count(tmp_path):
+    if "{{" in render("{$v}: x\n\n{{ $v }}\n"):
+        pytest.skip("this engine has no snippets")
+    source = "{$v}: [x](gone.crv)\n{$w}: [x](gone2.crv)\n\n[a](guide.crv) {{ $w }} {{ part.txt }}\n"
+    files = {**OTHERS, "docs/index.crv": source, "docs/part.txt": "x\n"}
+    outcome = _prepare(tmp_path, files, include_root=str(tmp_path / "docs"))
+    assert ["gone2.crv" in finding for finding in outcome.findings] == [True]
