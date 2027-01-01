@@ -412,7 +412,8 @@ def convert_tree(
     pages = built(source for source in found if source not in kept)
     for source_path in found:
         target = source_path.with_suffix(".md")
-        if source_path in kept:
+        # Asked again, as a page may be written by hand while the others render.
+        if source_path in kept or (not force and _is_kept(target)):
             print(
                 f"zensical-carve: {target} exists and was not generated here - skipping."
                 " Rename it, or pass --force.",

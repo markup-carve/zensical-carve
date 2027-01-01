@@ -584,3 +584,15 @@ def test_a_yaml_site_may_inherit_over_two_steps(tmp_path):
     _yaml_site(tmp_path, "a.yml", "INHERIT: base.yml\n")
     _yaml_site(tmp_path, "base.yml", "validation: false\n")
     assert _build(tmp_path, "--strict").returncode == 0
+
+
+def test_a_page_written_by_hand_during_the_run_is_kept(tmp_path, monkeypatch):
+    real = preprocess.built
+
+    def built(pages):
+        (tmp_path / "docs/b.md").write_text("# By hand\n", encoding="utf-8")
+        return real(pages)
+
+    monkeypatch.setattr(preprocess, "built", built)
+    _prepare(tmp_path, {"docs/a.crv": "# A\n", "docs/b.crv": "# B\n"})
+    assert (tmp_path / "docs/b.md").read_text(encoding="utf-8") == "# By hand\n"
