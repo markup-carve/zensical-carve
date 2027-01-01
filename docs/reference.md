@@ -384,7 +384,7 @@ link to the `.md` name works as well. Write a space or a `#` in a file name as
   This holds for links to `.crv` pages only: any other relative link, and every
   image, in an included file still starts at the page that includes it.
 - A link to a `.crv` file that is no page of the docs directory, such as one
-  below a symbolic link to a folder, stays as written and is reported as `broken-link` with the file, line and column of the source.
+  below a symbolic link to a folder or is skipped for a hand-written `.md`, stays as written and is reported as `broken-link` with the file, line and column of the source.
   `zensical-carve build -- --strict` stops on it. Zensical's `validation`
   setting for links (`invalid_links`, or `not_found = "ignore"`) turns the
   report off, in `zensical.toml` and in a YAML config. Unused footnotes and
