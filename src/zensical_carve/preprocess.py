@@ -35,14 +35,14 @@ import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable, Mapping, Sequence
+from typing import Mapping, Sequence
 
 import yaml
 
 from . import CarveError, config, hidden_rules, lint, parse, render
 from . import prerender as prerender_module, symbols as symbol_module
 from .config import ConfigError, Settings
-from .links import PageLinks
+from .links import PageLinks, built, sources
 from .theme import adapt
 
 __all__ = [
@@ -368,10 +368,6 @@ def _is_named(record: _Record, path: Path) -> bool:
     return name[-4:].lower() == ".crv" and Path(name).with_suffix(".md").name == path.name
 
 
-def _sources(docs_dir: Path) -> Iterable[Path]:
-    yield from sorted(docs_dir.rglob("*.crv"))
-
-
 def convert_tree(
     docs_dir: Path,
     *,
@@ -404,7 +400,9 @@ def convert_tree(
     unless ``report_links`` is off.
     """
     outcome = Outcome()
-    for source_path in _sources(docs_dir):
+    found = sources(docs_dir)
+    pages = built(found)
+    for source_path in found:
         target = source_path.with_suffix(".md")
         if target.exists() and not force and not _is_generated(target):
             print(
@@ -431,7 +429,7 @@ def convert_tree(
                 )
                 outcome.findings.extend(shown)
                 outcome.unprinted += skipped
-            links = PageLinks(source_path, docs_dir, include_root)
+            links = PageLinks(source_path, docs_dir, include_root, pages)
             text = convert(
                 source,
                 extensions=extensions,
@@ -522,7 +520,7 @@ def lint_tree(
     cannot be expanded is a finding of its own.
     """
     outcome = Outcome()
-    for source_path in _sources(docs_dir):
+    for source_path in sources(docs_dir):
         try:
             source = source_path.read_text(encoding="utf-8")
             outcome.findings.extend(
@@ -551,13 +549,13 @@ def clean_tree(docs_dir: Path) -> list[Path]:
     changed, and its source stands beside it. Every other page with a record
     stays and is named.
     """
-    sources = {source.with_suffix(".md") for source in _sources(docs_dir) if os.path.isfile(source)}
+    prepared = {source.with_suffix(".md") for source in sources(docs_dir) if source.is_file()}
     removed: list[Path] = []
     for target in sorted(docs_dir.rglob("*.md")):
         record = _record(target)
         if record is None:
             continue
-        if record.intact and target in sources and _is_named(record, target):
+        if record.intact and target in prepared and _is_named(record, target):
             target.unlink()
             removed.append(target)
         else:

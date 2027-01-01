@@ -17,10 +17,10 @@ import re
 from collections import ChainMap
 from itertools import count
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Iterable, Iterator
 from urllib.parse import quote, unquote
 
-__all__ = ["PageLinks"]
+__all__ = ["PageLinks", "built", "sources"]
 
 _ABSOLUTE = re.compile(r"/|[a-zA-Z][a-zA-Z0-9+.-]*:")
 _URL = re.compile(r"(?P<path>[^?#]*)(?P<rest>.*)", re.DOTALL)
@@ -37,14 +37,32 @@ _Scope = ChainMap[str, _Holder]
 """The link definitions of a file, then those of the files that include it."""
 
 
+def sources(docs_dir: Path) -> list[Path]:
+    """The ``.crv`` files a page is built from, in order."""
+    return sorted(docs_dir.rglob("*.crv"))
+
+
+def built(paths: Iterable[Path]) -> frozenset[str]:
+    """The pages among :func:`sources` a link can lead to, as absolute paths."""
+    return frozenset(os.path.abspath(path) for path in paths if path.is_file())
+
+
 class PageLinks:
     """The links of one page, and the ones among them that lead to no page."""
 
-    def __init__(self, page: Path, docs_dir: Path, include_root: str | None = None) -> None:
+    def __init__(
+        self,
+        page: Path,
+        docs_dir: Path,
+        include_root: str | None = None,
+        pages: frozenset[str] | None = None,
+    ) -> None:
+        """``pages`` is what :func:`built` says of ``docs_dir``, for a caller that has it."""
         self._page = page
         self._docs = os.path.abspath(docs_dir)
         self._folder = os.path.dirname(os.path.abspath(page))
         self._root = include_root
+        self._pages = built(sources(docs_dir)) if pages is None else pages
         self.broken: list[str] = []
         """One ``path:line:column: broken-link: message`` line each."""
 
@@ -94,7 +112,7 @@ class PageLinks:
         if not path.endswith(".crv"):
             return href
         target = os.path.normpath(os.path.join(self._base(origin), path))
-        if not target.startswith(os.path.join(self._docs, "")) or not os.path.isfile(target):
+        if target not in self._pages:
             return None
         page = Path(os.path.relpath(target, self._folder)).with_suffix(".md")
         return quote(page.as_posix()) + match["rest"]
