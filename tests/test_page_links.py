@@ -487,3 +487,72 @@ def test_a_page_that_is_skipped_cannot_be_linked(tmp_path, raw, force):
     assert [finding.partition("index.crv:")[2] for finding in outcome.findings] == (
         [] if force else ["1:1: broken-link: 'guide.crv' is no Carve page of the docs folder"]
     )
+
+
+@pytest.mark.parametrize("raw", ["", RAW])
+@pytest.mark.parametrize(
+    "source,reported",
+    [
+        ("[y [inner](gone.crv)][missing]\n", ["1:4"]),
+        ("[y [inner](gone.crv)][]\n", ["1:4"]),
+        ("[x [y [inner](gone.crv)][missing]](guide.crv)\n", []),
+        ("[x [y [inner](gone.crv)](guide.crv)][missing]\n", []),
+        ("[y [inner](gone.crv)][r]\n\n[r]: guide.crv\n", []),
+        ("[y [inner](gone.crv)]()\n", []),
+        ("# Head\n\n[y [inner](gone.crv)][Head]\n", []),
+        (
+            ':::: tabs\n::: tab "A"\n[y [a](gone.crv)][r] [y [b](gone.crv)][missing]\n:::\n::::\n\n'
+            "[r]: guide.crv\n",
+            ["3:25"],
+        ),
+    ],
+)
+def test_only_a_resolved_reference_hides_the_links_in_its_text(tmp_path, source, reported, raw):
+    options = {"extensions": ["tabs"], "allow_raw_html": True}
+    outcome = _prepare(tmp_path, {**OTHERS, "docs/index.crv": f"{source}\nx{raw}\n"}, **options)
+    assert [finding.partition("index.crv:")[2].partition(": ")[0] for finding in outcome.findings] == reported
+    assert _hrefs(tmp_path).count("gone.crv") == len(reported)
+
+
+@pytest.mark.parametrize("raw", ["", RAW])
+@pytest.mark.parametrize(
+    "use,reported",
+    [
+        ("[a {{ $s }}](guide.crv)", []),
+        ("[a {{ $s }}][missing]", ["1:7"]),
+        ("[a {{ $s }}](guide.crv) {{ $s }}", ["1:7"]),
+        ("[a {{ $t }}](guide.crv)", []),
+        ("[a {{ $t }}](guide.crv) {{ $t }}", ["1:7"]),
+        ("[a {{ $n }}](guide.crv)", ["5:10"]),
+        ("[a ^[{{ $s }}]](guide.crv)", ["1:7"]),
+        ("[a ^[{{ $t }}]](guide.crv) {{ $n }}", ["1:7", "5:10"]),
+    ],
+)
+def test_a_snippet_in_the_text_of_a_link_has_no_links(tmp_path, use, reported, raw):
+    if "{{" in render("{$v}: x\n\n{{ $v }}\n"):
+        pytest.skip("this engine has no snippets")
+    source = f"{{$s}}: [x](gone.crv)\n\n{{$t}}: t {{{{ $s }}}}\n\n{{$n}}: n^[[x](gone.crv)]\n\n{use}{raw}\n"
+    files = {**OTHERS, "docs/index.crv": source}
+    options = {"include_root": str(tmp_path / "docs"), "allow_raw_html": True}
+    outcome = _prepare(tmp_path, files, **options)
+    assert [finding.partition("index.crv:")[2].partition(": ")[0] for finding in outcome.findings] == reported
+    assert _hrefs(tmp_path).count("gone.crv") == len(reported)
+
+
+@pytest.mark.parametrize("raw", ["", RAW])
+@pytest.mark.parametrize(
+    "source,hrefs,reported",
+    [
+        (":index[[x](gone.crv) [y](guide.crv)] [z](gone2.crv)\n", ["gone2.crv"], ["1:38"]),
+        (
+            "[a :index[[x](gone.crv) [y](guide.crv)]](guide.crv)\n\n::: index\n:::\n",
+            ["guide.md", "gone.crv", "guide.md"],
+            ["1:11"],
+        ),
+    ],
+)
+def test_a_link_in_an_index_term_counts_where_the_page_shows_it(tmp_path, source, hrefs, reported, raw):
+    options = {"extensions": ["carve.index", "carve.indexTerm"], "allow_raw_html": True}
+    outcome = _prepare(tmp_path, {**OTHERS, "docs/index.crv": f"{source}\nx{raw}\n"}, **options)
+    assert [href for href in _hrefs(tmp_path) if not href.startswith("#")] == hrefs
+    assert [finding.partition("index.crv:")[2].partition(": ")[0] for finding in outcome.findings] == reported
