@@ -282,3 +282,33 @@ def test_a_linked_docs_folder_keeps_the_base_of_an_included_file(tmp_path):
     }
     assert _prepare(tmp_path, files, include_root=str(tmp_path / "docs")).findings == []
     assert _hrefs(tmp_path) == ["sub/page.md"]
+
+
+def test_a_reference_counts_by_its_own_definition(tmp_path):
+    files = {
+        "docs/index.crv": "[x][r] [y][again]\n\n{{ sub/part.crv }}\n\n[r]: guide.crv\n\n[again]: guide.crv\n\n[again]: gone.crv\n",
+        "docs/sub/part.crv": "[z][r]\n\n[unused]: guide.crv\n",
+        "docs/guide.crv": "x\n",
+    }
+    outcome = _prepare(tmp_path, files, include_root=str(tmp_path / "docs"))
+    assert _hrefs(tmp_path) == ["guide.md"] * 3
+    assert outcome.findings == []
+
+
+def test_two_files_may_define_one_key(tmp_path):
+    files = {
+        "docs/index.crv": "{{ sub/part.crv }}\n\n[a][r] [b][own]\n\n[r]: page.crv\n",
+        "docs/sub/part.crv": "{{ deep.crv }}\n\n[c][r]\n\n[r]: page.crv\n\n[own]: page.crv\n",
+        "docs/sub/deep.crv": "[d][r]\n",
+        "docs/page.crv": "x\n",
+        "docs/sub/page.crv": "x\n",
+    }
+    outcome = _prepare(tmp_path, files, include_root=str(tmp_path / "docs"))
+    assert outcome.findings == []
+    assert _hrefs(tmp_path) == ["sub/page.md", "sub/page.md", "page.md"]
+
+
+def test_broken_links_are_reported_in_source_order(tmp_path):
+    source = "[a][r]\n\n[b](gone2.crv)\n\n[r]: gone.crv\n\n[c](gone3.crv)\n"
+    outcome = _prepare(tmp_path, {"docs/index.crv": source})
+    assert [finding.split(":")[1] for finding in outcome.findings] == ["3", "5", "7"]
