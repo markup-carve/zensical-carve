@@ -26,6 +26,7 @@ after a build says so.
 from __future__ import annotations
 
 import argparse
+import functools
 import hashlib
 import json
 import os
@@ -38,9 +39,10 @@ from typing import Iterable, Mapping, Sequence
 
 import yaml
 
-from . import CarveError, config, hidden_rules, lint, render
+from . import CarveError, config, hidden_rules, lint, parse, render
 from . import prerender as prerender_module, symbols as symbol_module
 from .config import ConfigError, Settings
+from .links import PageLinks
 from .theme import adapt
 
 __all__ = [
@@ -92,7 +94,7 @@ class Outcome:
     skipped: list[Path] = field(default_factory=list)
     failed: list[tuple[Path, str]] = field(default_factory=list)
     findings: list[str] = field(default_factory=list)
-    """Lint findings, one ``path:line:column: rule: message`` line each."""
+    """Lint findings and broken links, one ``path:line:column: rule: message`` line each."""
     unprinted: int = 0
     """Include findings left unprinted because the render already warned."""
 
@@ -190,6 +192,7 @@ def convert(
     prerender: "prerender_module.Options | None" = None,
     allow_raw_html: bool = False,
     heading_shift: int = 0,
+    links: PageLinks | None = None,
 ) -> str:
     """Render one Carve document into the text of a Markdown page.
 
@@ -197,20 +200,47 @@ def convert(
     Zensical as Markdown so the table of contents, the permalinks and the
     highlighting pipeline work - see :mod:`zensical_carve.theme`. Pass
     ``theme=False`` for the raw HTML, which is higher fidelity and less
-    integrated.
+    integrated. ``links`` points the links to other Carve pages at the generated
+    ones and collects those that lead to none.
     """
     front_matter = _zensical_front_matter(source.removeprefix("\ufeff"), source_path)
-    html = render(
+    render_with = functools.partial(
+        render,
         source,
         extensions=extensions,
         extension_options=extension_options,
         symbols=symbols,
         include_root=include_root,
         source_path=_identity(source_path, include_root),
-        warn=_include_warner(source_path),
         allow_raw_html=allow_raw_html,
         heading_shift=heading_shift,
     )
+    html = render_with(warn=_include_warner(source_path))
+    if links is not None and links.present(html):
+        # Anchors in the HTML that no link of the page made.
+        foreign = (allow_raw_html and ("=html" in source or "{{" in source)) or any(
+            "href" in value for value in (symbols or {}).values()
+        )
+        changed = None
+        try:
+            if not foreign and (include_root is None or "{{" not in source):
+                changed = links.rewrite_html(html)
+            if not foreign and changed is None:
+                tree = parse(
+                    source,
+                    extensions=extensions,
+                    extension_options=extension_options,
+                    include_root=include_root,
+                    source_path=_identity(source_path, include_root),
+                )
+                changed = links.rewrite_parsed(html, tree)
+            html = render_with(transform=links.rewrite) if changed is None else changed
+        except CarveError as error:
+            # An older carve-lang takes no transform on a deeply nested page.
+            print(
+                f"zensical-carve: {source_path}: links to .crv pages stay as written: {error}",
+                file=sys.stderr,
+            )
     if prerender is not None:
         html = prerender_module.apply(
             html,
@@ -357,6 +387,7 @@ def convert_tree(
     lint_rules: Mapping[str, str] | None = None,
     allow_raw_html: bool = False,
     heading_shift: int = 0,
+    report_links: bool = True,
 ) -> Outcome:
     """Render every ``.crv`` under ``docs_dir`` to a sibling ``.md``.
 
@@ -368,6 +399,9 @@ def convert_tree(
     A page the engine refuses is recorded against ITS OWN path and the walk
     continues. Before this, one bad page produced one message with no file name
     in it, on a tree of any size.
+
+    A link to a ``.crv`` file that is no page under ``docs_dir`` is a finding,
+    unless ``report_links`` is off.
     """
     outcome = Outcome()
     for source_path in _sources(docs_dir):
@@ -397,6 +431,7 @@ def convert_tree(
                 )
                 outcome.findings.extend(shown)
                 outcome.unprinted += skipped
+            links = PageLinks(source_path, docs_dir, include_root)
             text = convert(
                 source,
                 extensions=extensions,
@@ -408,7 +443,10 @@ def convert_tree(
                 source_path=source_path,
                 include_root=include_root,
                 prerender=prerender,
+                links=links,
             )
+            if report_links:
+                outcome.findings.extend(links.broken)
         except CarveError as error:
             outcome.failed.append((source_path, str(error)))
             continue
@@ -703,6 +741,16 @@ def _missing_attr_list(args: argparse.Namespace) -> bool:
     return False
 
 
+def _reports_links(args: argparse.Namespace) -> bool:
+    """Whether the site has Zensical report a link that leads to no page."""
+    validation = _site_project(args).get("validation", True)
+    if not isinstance(validation, dict):
+        return validation is not False
+    nested = validation.get("links")
+    merged = {**validation, **(nested if isinstance(nested, dict) else {})}
+    return bool(merged.get("invalid_links", merged.get("not_found") != "ignore"))
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Entry point for the ``zensical-carve`` command."""
     parser = argparse.ArgumentParser(
@@ -790,9 +838,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     missing_attr_list = False
     site_strict = False
+    report_links = True
     if args.command in ("prepare", "build"):
         try:
             site_strict = _site_project(args).get("strict") is True
+            report_links = _reports_links(args)
             if not settings.raw_html and any(docs_dir.rglob("*.crv")):
                 missing_attr_list = _missing_attr_list(args)
         except (OSError, config.tomllib.TOMLDecodeError) as error:
@@ -853,6 +903,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         prerender=prerender,
         allow_raw_html=settings.allow_raw_html,
         heading_shift=settings.heading_shift,
+        report_links=report_links,
     )
 
     for path in outcome.written:

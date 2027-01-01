@@ -55,6 +55,10 @@ Carve HTML to avoid a lossy whole-document Markdown conversion.
 
 Frontmatter is copied to the generated page for Zensical to read.
 
+Link to another Carve page by its source file, as in `[the guide](guide.crv)`.
+The link leads to the built page, and a link to a missing `.crv` page is
+reported. See [Links between pages](reference.md#links-between-pages).
+
 ## Configuration
 
 Settings may live in `[tool.zensical-carve]` inside `zensical.toml` or
