@@ -92,8 +92,8 @@ class PageLinks:
         ``None`` if one destination leads to two pages, from two files.
         """
         found: dict[str, str] = {}
-        for link, _, target in self._targets(tree):
-            if found.setdefault(link["href"], target) != target:
+        for _, holder, target in self._targets(tree):
+            if found.setdefault(holder["href"], target) != target:
                 return None
         return _replace(markup, found)
 
@@ -105,7 +105,7 @@ class PageLinks:
         """
         keys: dict[int, str] = {}
         for link, holder, target in self._targets(tree):
-            if target == link["href"]:
+            if target == holder["href"]:
                 continue
             link["href"] = target
             if holder is not link:
@@ -207,7 +207,7 @@ def _links(tree: dict[str, Any]) -> list[tuple[dict[str, Any], _Holder]]:
         elif kind == "inline_footnote":
             linked = False
         elif kind == "link":
-            if node.get("href") and not linked:
+            if not linked:
                 found.append((body, scope, (index, node, origin)))
             linked = True
         for name, value in reversed(node.items()):
@@ -221,10 +221,12 @@ def _links(tree: dict[str, Any]) -> list[tuple[dict[str, Any], _Holder]]:
             if used not in rendered:
                 rendered.add(used)
                 waiting.append(used)
-    links = [
+    links = (
         (own[1], scope.get(_name(own[1]), own)) for body, scope, own in found if body in rendered
-    ]
-    return sorted(links, key=lambda link: link[1][0])
+    )
+    # Only the definition is sure to have the destination: a reference in the slot
+    # of an extension is not resolved yet.
+    return sorted((link for link in links if link[1][1].get("href")), key=lambda link: link[1][0])
 
 
 def _name(node: dict[str, Any]) -> tuple[str, str]:
